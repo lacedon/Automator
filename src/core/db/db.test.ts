@@ -129,7 +129,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(oldRunId))).toMatchObject({
       id: oldRunId,
       provider: 'copilot',
@@ -184,7 +184,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     expect(db.prepare('SELECT chat_session_id FROM runs WHERE id = ?').get(runId)).toEqual({ chat_session_id: null });
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(runId)).chatSessionId).toBeNull();
     expect(db.pragma('foreign_key_check')).toEqual([]);
@@ -209,7 +209,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of [
       'mcp_nonce',
@@ -262,7 +262,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of ['timer_fire_at', 'timer_message', 'timer_created_at']) {
       expect(row).toHaveProperty(column, null);
@@ -312,7 +312,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     expect(db.prepare('SELECT id, owner_user_id, chat_session_id, parent_run_id FROM runs ORDER BY id').all()).toEqual(
       before,
     );
@@ -425,10 +425,10 @@ describe('db', () => {
 
   test('migrate is idempotent and sets user_version 23', () => {
     const db = setup();
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     migrate(db);
     migrate(db);
-    expect(db.pragma('user_version', { simple: true })).toBe(33);
+    expect(db.pragma('user_version', { simple: true })).toBe(34);
     expect(db.pragma('table_info(repositories)')).toEqual([
       expect.objectContaining({ name: 'name' }),
       expect.objectContaining({ name: 'folder' }),
@@ -499,16 +499,16 @@ describe('db', () => {
     expect(defaults).toEqual(
       [...workflowTypes].sort().map((workflowType) => ({
         workflowType,
-        name: expect.stringMatching(/^default(-\d)?$/),
+        name: expect.stringMatching(/^Default(-\d)?$/),
         instructions: '',
       })),
     );
     expect(db.prepare('SELECT name FROM agents ORDER BY id').pluck().all()).toEqual([
-      'default',
-      'default-2',
-      'default-3',
-      'default-4',
-      'default-5',
+      'Default',
+      'Default-2',
+      'Default-3',
+      'Default-4',
+      'Default-5',
     ]);
     expect(db.prepare('SELECT COUNT(*) FROM agents').pluck().get()).toBe(workflowTypes.length);
     expect(db.prepare('SELECT workflow_type FROM operation_templates ORDER BY workflow_type').pluck().all()).toEqual(

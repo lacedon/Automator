@@ -65,6 +65,8 @@ export function describeError(error: AppError): string {
       return `Unknown Repository "${error.name}".`;
     case 'INVALID_TARGET':
       return error.message;
+    case 'CONFLICT':
+      return error.message;
     case 'NAME_TAKEN':
       return `An Agent named "${error.name}" already exists.`;
     default:

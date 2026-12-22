@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { startTransition, useActionState, useId, useRef, useState, type FormEvent } from 'react';
-import type { Agent, AgentAssignment, AppError, OperationTemplate, WorkflowType } from '@core/index';
+import type { AgentAssignment, AppError, OperationTemplate, RegisteredAgent, WorkflowType } from '@core/index';
 import {
   assignAgent,
   agentDeletionImpact,
@@ -23,7 +23,7 @@ import { SettingsTable, SettingsTableRow } from './SettingsTable';
 import { SettingsDialog, SettingsDialogActions, useSettingsDialog } from './SettingsDialog';
 
 type Props = {
-  agents: Agent[];
+  agents: RegisteredAgent[];
   assignments: AgentAssignment[];
   templates: OperationTemplate[];
   repositories: { name: string; status: string[] }[];
@@ -52,7 +52,7 @@ export function buildAgentDeletionMessage(
     : t('deleteAssigned', { name, slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
 }
 
-export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
+export function AgentForm({ agent, rows }: { agent?: RegisteredAgent; rows?: number }) {
   const t = useTranslations('AgentSettings');
   const formId = useId();
   const close = useSettingsDialog();
@@ -65,7 +65,7 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
     null,
   );
   useSettingsDialog(pending);
-  const idPrefix = `agent-${agent?.id ?? 'new'}`;
+  const idPrefix = `agent-${agent?.name ?? 'new'}`;
   const invalid = state?.error.code === 'INVALID_INPUT' ? state.error.field : null;
   const instructionsRef = useRef<HTMLTextAreaElement>(null);
   const additionalRef = useRef<HTMLTextAreaElement>(null);
@@ -101,6 +101,7 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
     <form id={formId} onSubmit={submit}>
       {state !== null && <ErrorBox error={state.error} />}
       {agent && <input type="hidden" name="originalName" value={agent.name} />}
+      {agent && <input type="hidden" name="expectedHash" value={agent.hash} />}
       <div className="field">
         <label htmlFor={`${idPrefix}-name`}>{t('name')}</label>
         <input
@@ -207,7 +208,7 @@ function AgentCard({
   assignments,
   labels,
 }: {
-  agent: Agent;
+  agent: RegisteredAgent;
   assignments: AgentAssignment[];
   labels: Map<WorkflowType, string>;
 }) {
@@ -263,7 +264,7 @@ function AssignmentSelect({
   repository: string | null;
   workflowType: WorkflowType;
   slot: AgentAssignment | undefined;
-  agents: Agent[];
+  agents: RegisteredAgent[];
   onResult: (result: ActionResult | string) => void;
 }) {
   const t = useTranslations('AgentSettings');
@@ -441,7 +442,7 @@ export function AgentSettings({ agents, assignments, templates, repositories, wo
       {agents.length > 0 && (
         <SettingsTable label={t('agentsHeading')} headers={[t('agentCol'), t('detailsCol'), t('actionsCol')]}>
           {agents.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} assignments={assignments} labels={labels} />
+            <AgentCard key={`${agent.source}:${agent.name}`} agent={agent} assignments={assignments} labels={labels} />
           ))}
         </SettingsTable>
       )}

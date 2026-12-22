@@ -304,6 +304,53 @@ describe('AgentService', () => {
       expect(agents.findAgent('a')).toBeNull();
       expect(agents.findAgent('b')).toBeNull();
     });
+
+    test('an old name with several alias targets is ambiguous and resolves to nothing', () => {
+      const { agents, create, rename } = setup();
+      create('a');
+      rename('a', 'x1');
+      create('a');
+      rename('a', 'x2');
+      expect(agents.findAgent('a')).toBeNull();
+      expect(agents.resolve('pages', 'mr-watch', 'a')).toMatchObject({ agent: null, missingAgent: 'a' });
+      // Unambiguous names keep following their chain.
+      expect(agents.findAgent('x1')?.name).toBe('x1');
+    });
+
+    test('renaming back and on again leaves every earlier name resolvable (loop ending in a live agent)', () => {
+      const { agents, create, rename } = setup();
+      create('a');
+      rename('a', 'b');
+      rename('b', 'a');
+      rename('a', 'c');
+      expect(agents.findAgent('b')?.name).toBe('c');
+      // Starting at the doubly-used name stays fail-closed.
+      expect(agents.findAgent('a')).toBeNull();
+    });
+
+    test('the seeded duplicate Default agents do not make an alias resolve to an arbitrary agent', () => {
+      const { agents, rename } = setup();
+      // A fresh database seeds several Agents called Default; the migration renamed the later ones.
+      expect(agents.listAgents().map((a) => a.name)).toEqual([
+        'Default',
+        'Default-2',
+        'Default-3',
+        'Default-4',
+        'Default-5',
+      ]);
+      expect(rename('Default', 'main').ok).toBe(true);
+      expect(agents.findAgent('Default')).toBeNull();
+      expect(agents.findAgent('main')?.name).toBe('main');
+    });
+
+    test('keeps references when the old name is still held by another source (rename)', () => {
+      const { agents, db, create } = setup({ heldElsewhere: (name) => name === 'old' });
+      create('old');
+      agents.assign('pages', 'mr-watch', 'old');
+      expect(agents.updateAgent('old', { name: 'new', instructions: 'x' }).ok).toBe(true);
+      expect(agents.listAssignments().find((a) => a.repository === 'pages')?.agent).toBe('old');
+      expect(db.prepare('SELECT COUNT(*) FROM agent_renames WHERE old_name = ?').pluck().get('old')).toBe(0);
+    });
   });
 
   test('imports legacy prompts once with repository-specific profiles with valid names (AC38)', () => {

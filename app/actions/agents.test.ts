@@ -1,10 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NextIntlClientProvider } from 'next-intl';
 import { createCore, type Core } from '@core/index';
 import en from '../../messages/en.json';
-import { AgentSettings } from '../components/AgentSettings';
+import { AgentForm, AgentSettings } from '../components/AgentSettings';
+import { ErrorBox } from '../components/ErrorBox';
 import { fakeClock } from '../../test/helpers/clock';
 import { testConfig } from '../../test/helpers/config';
 
@@ -14,8 +17,15 @@ vi.mock('../lib/core', () => ({ getCore: () => holder.core }));
 vi.mock('../lib/guard', async () => (await import('../lib/guard.mock')).allowAll);
 vi.mock('next/cache', () => ({ revalidatePath }));
 
-const { saveAgent, assignAgent, clearRepositoryAgent, saveTemplate, agentDeletionImpact, deleteAgent } =
-  await import('./agents');
+const {
+  saveAgent,
+  assignAgent,
+  clearRepositoryAgent,
+  saveTemplate,
+  agentDeletionImpact,
+  deleteAgent,
+  exportAgentToFile,
+} = await import('./agents');
 
 let core: Core;
 
@@ -33,7 +43,7 @@ beforeEach(() => {
 afterEach(() => core.close());
 
 function makeAgent(name: string, instructions = 'x') {
-  const result = core.agents.createAgent({ name, instructions });
+  const result = core.agents.create({ name, instructions });
   if (!result.ok) throw new Error(JSON.stringify(result.error));
   return result.value;
 }
@@ -50,7 +60,7 @@ test('saveAgent creates an Agent and echoes nothing on success', async () => {
     form({ name: ' Reviewer ', instructions: 'Be strict.', description: 'Strict reviews' }),
   );
   expect(result).toBeNull();
-  expect(core.agents.listAgents().at(-1)).toMatchObject({
+  expect(core.agents.list().at(-1)).toMatchObject({
     name: 'Reviewer',
     instructions: 'Be strict.',
     description: 'Strict reviews',
@@ -61,8 +71,8 @@ test('saveAgent creates an Agent and echoes nothing on success', async () => {
 test('saveAgent updates an existing Agent, renames it and reports a missing one', async () => {
   const agent = makeAgent('A');
   expect(await saveAgent(null, form({ originalName: 'A', name: 'B', instructions: 'y' }))).toBeNull();
-  expect(core.agents.getAgent('B')).toMatchObject({ id: agent.id, name: 'B', instructions: 'y' });
-  expect(core.agents.findAgent('A')?.id).toBe(agent.id);
+  expect(core.agents.get('B')).toMatchObject({ id: agent.id, name: 'B', instructions: 'y' });
+  expect(core.agents.find('A')?.id).toBe(agent.id);
 
   const missing = await saveAgent(null, form({ originalName: 'ghost', name: 'C', instructions: 'y' }));
   expect(missing).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
@@ -83,14 +93,14 @@ test('saveAgent reports NAME_TAKEN for a create or rename onto an existing name 
 });
 
 test('saveAgent rejects a blank name and keeps the submitted values', async () => {
-  const before = core.agents.listAgents().length;
+  const before = core.agents.list().length;
   const result = await saveAgent(null, form({ name: '  ', instructions: 'keep me' }));
   expect(result).toMatchObject({
     ok: false,
     error: { code: 'INVALID_INPUT', field: 'name' },
     values: { instructions: 'keep me' },
   });
-  expect(core.agents.listAgents()).toHaveLength(before);
+  expect(core.agents.list()).toHaveLength(before);
 });
 
 test('assignAgent sets default and Repository assignments', async () => {
@@ -182,7 +192,7 @@ test('agentDeletionImpact lists every affected reference without deleting', asyn
     { repository: 'api', workflowType: 'free-adhoc', agent: agent.name },
     { repository: 'pages', workflowType: 'jira-watch', agent: agent.name },
   ]);
-  expect(core.agents.getAgent(agent.name)).not.toBeNull();
+  expect(core.agents.get(agent.name)).not.toBeNull();
   expect(await agentDeletionImpact('ghost')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
 });
 
@@ -203,8 +213,98 @@ test('deleteAgent clears references to blocking null slots and returns them', as
   core.agents.assign('pages', 'mr-watch', agent.name);
   const result = await deleteAgent(agent.name);
   expect(result.ok && result.value).toEqual([{ repository: 'pages', workflowType: 'mr-watch', agent: agent.name }]);
-  expect(core.agents.getAgent(agent.name)).toBeNull();
+  expect(core.agents.get(agent.name)).toBeNull();
   expect(core.agents.resolve('pages', 'mr-watch')).toMatchObject({ agent: null, assignmentScope: 'blocked' });
   expect(await deleteAgent(agent.name)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
   expect(await deleteAgent('  ')).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+});
+
+function fileCore(source: 'db' | 'files' | 'both', saveTo: 'db' | 'file' = 'file') {
+  const config = testConfig();
+  const dir = path.join(config.configDir, 'agent-files');
+  config.agents = { source, dir, saveTo };
+  core.close();
+  core = createCore(
+    config,
+    { clock: fakeClock(), notifier: { async notifyNeedsYou() {} } },
+    { repositories: config.repositories },
+  );
+  holder.core = core;
+  return dir;
+}
+
+test('actions save, rename and delete file agents through the registry', async () => {
+  const dir = fileCore('both');
+  expect(await saveAgent(null, form({ name: 'filey', instructions: 'From file.' }))).toBeNull();
+  expect(fs.readFileSync(path.join(dir, 'filey.md'), 'utf8')).toContain('From file.');
+  core.agents.assign('pages', 'mr-watch', 'filey');
+
+  expect(
+    await saveAgent(null, form({ originalName: 'filey', name: 'renamed', instructions: 'From file.' })),
+  ).toBeNull();
+  expect(fs.existsSync(path.join(dir, 'renamed.md'))).toBe(true);
+  expect(core.agents.resolve('pages', 'mr-watch').agent).toMatchObject({ name: 'renamed', source: 'file' });
+
+  const deleted = await deleteAgent('renamed');
+  expect(deleted.ok && deleted.value).toHaveLength(1);
+  expect(fs.existsSync(path.join(dir, 'renamed.md'))).toBe(false);
+  expect(core.agents.resolve('pages', 'mr-watch')).toMatchObject({ agent: null, assignmentScope: 'blocked' });
+});
+
+test('exportAgentToFile copies a DB agent and reports clashes', async () => {
+  const dir = fileCore('both', 'db');
+  makeAgent('dbby', 'Body');
+  expect(await exportAgentToFile('dbby')).toEqual({ ok: true });
+  expect(fs.readFileSync(path.join(dir, 'dbby.md'), 'utf8')).toContain('Body');
+  expect(await exportAgentToFile('dbby')).toMatchObject({ ok: false, error: { code: 'NAME_TAKEN' } });
+  expect(await exportAgentToFile('ghost')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  expect(core.agents.list().filter((a) => a.name === 'dbby')).toHaveLength(2);
+});
+
+test('the forms, MCP resource and assignments of the app see file agents per the config', async () => {
+  const dir = fileCore('files');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'filey.md'), '---\nname: filey\ndescription: A file\n---\nBody\n');
+  expect(core.read.formOptions(null).agents).toEqual([{ name: 'filey' }]);
+  expect(await assignAgent('pages', 'mr-watch', 'filey')).toEqual({ ok: true });
+  expect(await assignAgent('pages', 'mr-watch', 'ghost')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+});
+
+test('saveAgent reports a CONFLICT when the file changed after the form loaded it', async () => {
+  const dir = fileCore('files');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'filey.md'), '---\nname: filey\n---\nOriginal\n');
+  const loaded = core.agents.get('filey')!;
+  fs.writeFileSync(path.join(dir, 'filey.md'), '---\nname: filey\n---\nEdited by hand\n');
+  const result = await saveAgent(
+    null,
+    form({ originalName: 'filey', name: 'filey', instructions: 'Mine', expectedHash: loaded.hash }),
+  );
+  expect(result).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+  expect(fs.readFileSync(path.join(dir, 'filey.md'), 'utf8')).toContain('Edited by hand');
+  expect(await saveAgent(null, form({ originalName: 'filey', name: 'filey', instructions: 'Mine' }))).toBeNull();
+});
+
+const html = (node: ReturnType<typeof createElement>) =>
+  renderToStaticMarkup(
+    // eslint-disable-next-line react/no-children-prop -- the provider's props type requires children
+    createElement(NextIntlClientProvider, { locale: 'en', messages: en, children: node }),
+  );
+
+test('the edit form submits the loaded hash of file and DB agents', () => {
+  const dir = fileCore('both', 'db');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'filey.md'), '---\nname: filey\n---\nBody\n');
+  makeAgent('dbby');
+  for (const name of ['filey', 'dbby']) {
+    const agent = core.agents.get(name)!;
+    expect(html(createElement(AgentForm, { agent }))).toContain(`name="expectedHash" value="${agent.hash}"`);
+  }
+  expect(html(createElement(AgentForm, {}))).not.toContain('expectedHash');
+});
+
+test('a CONFLICT error shows a translated message telling the user to reload', () => {
+  const markup = html(createElement(ErrorBox, { error: { code: 'CONFLICT', message: 'raw english detail' } }));
+  expect(markup).toContain(en.ErrorBox.conflict);
+  expect(markup).not.toContain('raw english detail');
 });

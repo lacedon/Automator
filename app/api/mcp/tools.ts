@@ -41,6 +41,8 @@ export function failureOf(ctx: Context, error: AppError): McpFailure {
       return new McpFailure('JIRA_DISABLED', 'Jira checking is disabled for this Repository');
     case 'NAME_TAKEN':
       return new McpFailure('NAME_TAKEN', `An Agent named "${error.name}" already exists`, 'name');
+    case 'CONFLICT':
+      return new McpFailure('CONFLICT', error.message);
     case 'FORBIDDEN':
       return new McpFailure('FORBIDDEN', 'Permission denied');
     case 'RUN_IN_PROGRESS':

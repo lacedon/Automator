@@ -51,7 +51,7 @@ describe('creating', () => {
   });
 
   test('stores name, interval, model, Agent and initial review', async () => {
-    h.core.agents.createAgent({ name: 'Reviewer', instructions: 'x' });
+    h.core.agents.create({ name: 'Reviewer', instructions: 'x' });
 
     const { body } = await create({
       target: mrUrl,

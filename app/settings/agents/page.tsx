@@ -26,7 +26,7 @@ export default async function AgentSettingsPage() {
       <h1 className="page-title">{t('title')}</h1>
       <p className="muted">{t('intro')}</p>
       <AgentSettings
-        agents={core.agents.listAgents()}
+        agents={core.agents.list()}
         assignments={core.agents.listAssignments()}
         templates={templates}
         repositories={core.repositories.list().map((repository) => ({

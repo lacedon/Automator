@@ -49,6 +49,7 @@
     "runInProgress": "Run #{runId} is in progress.",
     "jiraDisabled": "Jira is disabled in the config.",
     "nameTaken": "An Agent named \"{name}\" already exists.",
+    "conflict": "This changed since you opened it, so nothing was saved. Reload the page and try again.",
     "forbidden": "You do not have permission to do that.",
     "notFound": "It no longer exists.",
     "unknownRepository": "Unknown Repository \"{name}\"",

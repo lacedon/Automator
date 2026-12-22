@@ -8,7 +8,7 @@ import type { Config } from '../config/schema';
 import { providerOptions } from '../config/providers';
 import type { Database } from '../db/open';
 import { toRun } from '../db/rows';
-import { err, ok, type Result } from '../domain/result';
+import { err, ok, type AppError, type Result } from '../domain/result';
 import { parseTarget, tryParseUrl } from '../domain/targets';
 import type { ChatMode, Clock, ProviderName, Run, RunStatus, WatchState, WorkflowType } from '../domain/types';
 import { repositoryError } from '../files/attempts';
@@ -57,6 +57,8 @@ export interface QueueDeps {
   configFor?: ConfigFor;
   interactiveSupport?: (provider: ProviderName) => { supported: boolean; reason: string | null };
   ticketTitle?: (connection: string, key: string) => Promise<string>;
+  // Validates an Agent chosen for a new Chat or Ad-hoc run against the configured sources (default: DB Agents only).
+  agentRef?: (name: string) => { name: string } | { error: AppError };
 }
 
 function paragraphs(text: string | null | undefined): string[] {
@@ -344,7 +346,7 @@ export class QueueService {
     }
     let agent: string | undefined;
     if (input.agent !== undefined) {
-      const checked = checkAgentRef(this.db, input.agent);
+      const checked = (this.deps.agentRef ?? ((name) => checkAgentRef(this.db, name)))(input.agent);
       if ('error' in checked) return err(checked.error);
       agent = checked.name;
     }

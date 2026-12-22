@@ -7,10 +7,12 @@ import { insertWatch, tempDb } from '../../../test/helpers/db';
 import { testRepositories } from '../../../test/helpers/repositories';
 import { resolveSecrets } from '../config/load';
 import type { Config } from '../config/schema';
-import { AgentService, type AgentInput } from '../agents/agentService';
+import { AgentRegistry, type RegisteredAgent } from '../agents/agentRegistry';
+import type { AgentInput } from '../agents/agentService';
+import type { AgentsConfig } from '../config/agents';
 import type { Database } from '../db/open';
 import { toRun, toWatch } from '../db/rows';
-import type { Agent, NeedsYouEvent, Run, WatchKind, WorkflowType } from '../domain/types';
+import type { NeedsYouEvent, Run, WatchKind, WorkflowType } from '../domain/types';
 import { DataDir } from '../files/dataDir';
 import { createReadModels } from '../read-models/index';
 import { ChatSessionService } from '../chats/chatSessionService';
@@ -47,10 +49,11 @@ type SetupOpts = {
   authorize?: (run: Run) => string | null;
   credentialEnv?: (run: Run) => Record<string, string>;
   chatSessions?: InteractiveTurns;
+  agents?: Partial<AgentsConfig>;
 };
 
-function createAgent(agents: AgentService, input: AgentInput): Agent {
-  const result = agents.createAgent(input);
+function createAgent(agents: AgentRegistry, input: AgentInput): RegisteredAgent {
+  const result = agents.create(input);
   if (!result.ok) throw new Error(JSON.stringify(result.error));
   return result.value;
 }
@@ -97,7 +100,9 @@ function setup(opts: SetupOpts = {}) {
   });
   const currentBranch = vi.fn(async () => 'feat/x');
   t.db.prepare("UPDATE agents SET instructions = 'Default test Agent instructions.'").run();
-  const agents = new AgentService(t.db);
+  const agentsDir = path.join(path.dirname(t.file), 'agent-files');
+  const agentsConfig: AgentsConfig = { source: 'db', dir: agentsDir, saveTo: 'file', ...opts.agents };
+  const agents = new AgentRegistry({ db: t.db, agentsConfig: () => agentsConfig });
   const executor = new RunExecutor({
     db: t.db,
     agents,
@@ -117,6 +122,7 @@ function setup(opts: SetupOpts = {}) {
   return {
     db: t.db,
     agents,
+    agentsConfig,
     clock,
     config,
     repositories,
@@ -832,11 +838,95 @@ describe('RunExecutor', () => {
     test('a renamed Agent is found through its alias', async () => {
       const s = setup();
       createAgent(s.agents, { name: 'before', instructions: 'ALIASED-AGENT' });
-      s.agents.updateAgent('before', { name: 'after', instructions: 'ALIASED-AGENT' });
+      s.agents.update('before', { name: 'after', instructions: 'ALIASED-AGENT' });
       const watchId = addWatch(s.db);
       s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
       const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
       expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('ALIASED-AGENT');
+    });
+  });
+
+  describe('file agents and the Run record (AC10, AC11, AC16)', () => {
+    const putFile = (s: ReturnType<typeof setup>, file: string, text: string) => {
+      fs.mkdirSync(s.agentsConfig.dir, { recursive: true });
+      fs.writeFileSync(path.join(s.agentsConfig.dir, file), text);
+    };
+    const recorded = (s: ReturnType<typeof setup>, runId: number) =>
+      s.db.prepare('SELECT resolved_agent, agent_source, agent_hash FROM runs WHERE id = ?').get(runId);
+
+    test('a Run records the resolved file agent name, source and content hash', async () => {
+      const s = setup({ agents: { source: 'both' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nFILE-AGENT-BODY\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'FILEY' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('FILE-AGENT-BODY');
+      const agent = s.agents.find('filey')!;
+      expect(recorded(s, final.runId)).toEqual({
+        resolved_agent: 'filey',
+        agent_source: 'file',
+        agent_hash: agent.hash,
+      });
+      expect(s.db.prepare('SELECT agent FROM runs WHERE id = ?').pluck().get(final.runId)).toBeNull();
+    });
+
+    test('a Run records a DB agent with source db', async () => {
+      const s = setup();
+      const agent = createAgent(s.agents, { name: 'Dbby', instructions: 'DB-AGENT' });
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'dbby' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(recorded(s, final.runId)).toEqual({ resolved_agent: 'Dbby', agent_source: 'db', agent_hash: agent.hash });
+    });
+
+    test('the Run read model exposes the resolved agent fields', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nBODY\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'filey' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      const run = toRun(s.db.prepare('SELECT * FROM runs WHERE id = ?').get(final.runId));
+      expect(run).toMatchObject({
+        resolvedAgent: 'filey',
+        agentSource: 'file',
+        agentHash: s.agents.find('filey')!.hash,
+      });
+    });
+
+    test('a file agent name is AGENT_NOT_FOUND once the source no longer includes files', async () => {
+      const s = setup({ agents: { source: 'both' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nBODY\n');
+      s.agentsConfig.source = 'db';
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'filey' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(final.error?.code).toBe('AGENT_NOT_FOUND');
+      expect(s.starts).toHaveLength(0);
+      expect(recorded(s, final.runId)).toEqual({ resolved_agent: null, agent_source: null, agent_hash: null });
+    });
+
+    test('an empty-body file agent blocks the Run like an empty DB agent', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'empty.md', '---\nname: empty\n---\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'empty' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(final.error?.code).toBe('PROMPT_FAILED');
+      expect(s.starts).toHaveLength(0);
+    });
+
+    test('a renamed file agent is found through its alias when a follow-up runs (AC13)', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'before.md', '---\nname: before\n---\nFILE-ALIASED\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
+      const saved = s.agents.update('before', { name: 'after', instructions: 'FILE-ALIASED' });
+      expect(saved.ok).toBe(true);
+      // The rename moved the Automation's reference; a stale reference (a queued follow-up) still resolves.
+      s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('FILE-ALIASED');
+      expect(recorded(s, final.runId)).toMatchObject({ resolved_agent: 'after', agent_source: 'file' });
     });
   });
 

@@ -25,6 +25,8 @@ function unknownRepository(name: string): AppError | null {
 
 const AGENT_FIELDS = [
   'originalName',
+  // The hash of the version the form loaded; a changed Agent is reported as a CONFLICT instead of overwritten.
+  'expectedHash',
   'name',
   'description',
   'instructions',
@@ -36,6 +38,7 @@ export type AgentFormValues = Partial<Record<(typeof AGENT_FIELDS)[number], stri
 
 const agentSchema = z.object({
   originalName: z.string().optional(),
+  expectedHash: z.string().optional(),
   name: z.string().trim().min(1, 'Name is required'),
   description: z.string().trim().default(''),
   instructions: z.string(),
@@ -62,11 +65,15 @@ export async function saveAgent(
     const value = formData.get(field);
     if (typeof value === 'string') values[field] = value;
   }
-  const input = parseInput(agentSchema, { ...values, originalName: values.originalName || undefined });
+  const input = parseInput(agentSchema, {
+    ...values,
+    originalName: values.originalName || undefined,
+    expectedHash: values.expectedHash || undefined,
+  });
   if (!input.ok) return { ...input, values };
   const guard = await requireAdmin();
   if (!guard.ok) return { ...guard, values };
-  const { originalName, ...fields } = input.value;
+  const { originalName, expectedHash, ...fields } = input.value;
   const agent = {
     name: fields.name,
     description: fields.description,
@@ -76,7 +83,10 @@ export async function saveAgent(
     blockedTools: toolList(fields.blockedTools),
   };
   const agents = getCore().agents;
-  const saved = originalName === undefined ? agents.createAgent(agent) : agents.updateAgent(originalName, agent);
+  const saved =
+    originalName === undefined
+      ? agents.create(agent)
+      : agents.update(originalName, agent, expectedHash === undefined ? {} : { expectedHash });
   if (!saved.ok) return { ...saved, values };
   refresh();
   return null;
@@ -115,7 +125,7 @@ export async function assignAgent(
     const unknown = unknownRepository(input.value.repository);
     if (unknown) return { ok: false, error: unknown };
   }
-  if (agents.getAgent(input.value.agent) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
+  if (agents.get(input.value.agent) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
   agents.assign(input.value.repository, input.value.workflowType, input.value.agent);
   refresh();
   return { ok: true };
@@ -166,7 +176,7 @@ export async function agentDeletionImpact(name: string): Promise<ActionResult<Ag
   const guard = await requireAdmin();
   if (!guard.ok) return guard;
   const agents = getCore().agents;
-  if (agents.getAgent(input.value) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
+  if (agents.get(input.value) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
   return { ok: true, value: agents.assignmentReferences(input.value) };
 }
 
@@ -175,8 +185,20 @@ export async function deleteAgent(name: string): Promise<ActionResult<AgentAssig
   if (!input.ok) return input;
   const guard = await requireAdmin();
   if (!guard.ok) return guard;
-  const references = getCore().agents.deleteAgent(input.value);
-  if (references === null) return { ok: false, error: { code: 'NOT_FOUND' } };
+  const deleted = getCore().agents.delete(input.value);
+  if (!deleted.ok) return deleted;
   refresh();
-  return { ok: true, value: references };
+  return deleted;
+}
+
+// Copies a DB Agent to the agents folder (`db` and `both` modes). Writing files needs admin rights like any Agent edit.
+export async function exportAgentToFile(name: string): Promise<ActionResult> {
+  const input = parseInput(nameSchema, name);
+  if (!input.ok) return input;
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard;
+  const exported = getCore().agents.exportToFile(input.value);
+  if (!exported.ok) return exported;
+  refresh();
+  return { ok: true };
 }

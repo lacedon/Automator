@@ -24,23 +24,40 @@ describe('normalizeAgentName', () => {
     }
   });
 
-  test('keeps an already valid name unchanged', () => {
+  test('keeps an already valid name unchanged, including its case', () => {
     expect(normalizeAgentName('tl-planner')).toBe('tl-planner');
-    expect(normalizeAgentName('Reviewer')).toBe('reviewer');
+    expect(normalizeAgentName('Reviewer')).toBe('Reviewer');
+    expect(normalizeAgentName('Default')).toBe('Default');
+    expect(normalizeAgentName('MRWatch')).toBe('MRWatch');
   });
 });
 
 describe('normalizeAgentNames', () => {
   test('suffixes case-insensitive collisions with -2, -3 in input order (AC35)', () => {
     expect(normalizeAgentNames(['Default', 'default', 'DEFAULT', 'Other'])).toEqual([
-      'default',
+      'Default',
       'default-2',
-      'default-3',
-      'other',
+      'DEFAULT-3',
+      'Other',
     ]);
   });
 
   test('does not collide with a name already taken by a later agent', () => {
-    expect(normalizeAgentNames(['Default', 'Default', 'default-2'])).toEqual(['default', 'default-2', 'default-2-2']);
+    expect(normalizeAgentNames(['Default', 'Default', 'default-2'])).toEqual(['Default', 'Default-2', 'default-2-2']);
+  });
+});
+
+describe('name length (one validator for DB and file agents)', () => {
+  test('caps names at 100 characters', () => {
+    expect(isValidAgentName('a'.repeat(100))).toBe(true);
+    expect(isValidAgentName('a'.repeat(101))).toBe(false);
+  });
+
+  test('normalizing an over-long name yields a valid one, also with a collision suffix', () => {
+    const long = 'a'.repeat(150);
+    const [first, second] = normalizeAgentNames([long, long]);
+    expect(isValidAgentName(first!)).toBe(true);
+    expect(isValidAgentName(second!)).toBe(true);
+    expect(first).not.toBe(second);
   });
 });

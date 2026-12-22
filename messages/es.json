@@ -49,6 +49,7 @@
     "runInProgress": "La ejecución #{runId} está en curso.",
     "jiraDisabled": "Jira está desactivado en la configuración.",
     "nameTaken": "Ya existe un agente llamado \"{name}\".",
+    "conflict": "Esto cambió desde que lo abriste, así que no se guardó nada. Recarga la página e inténtalo de nuevo.",
     "forbidden": "No tienes permiso para hacerlo.",
     "notFound": "Ya no existe.",
     "unknownRepository": "Repositorio desconocido \"{name}\"",

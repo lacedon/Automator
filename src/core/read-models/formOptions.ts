@@ -1,3 +1,4 @@
+import { dbAgentRegistry } from '../agents/agentRegistry';
 import { interactiveSupport } from '../chats/capabilities';
 import { providerOptions } from '../config/providers';
 import type { AgentAssignment, InitialReview, ProjectScope, ProviderName, WorkflowType } from '../domain/types';
@@ -66,9 +67,7 @@ export function formOptions(deps: ReadDeps, scope: ProjectScope = null): FormOpt
     byRepository: Object.fromEntries(
       repositories.list().map((repo) => [repo.name, settingsOf(configOf(deps, repo.name), repo.folder)]),
     ),
-    agents: (db.prepare('SELECT name FROM agents ORDER BY id').all() as { name: string }[]).map(({ name }) => ({
-      name,
-    })),
+    agents: (deps.agents ?? dbAgentRegistry(db)).selectable().map(({ name }) => ({ name })),
     agentAssignments: (
       db.prepare('SELECT repository, workflow_type, agent FROM agent_assignments').all() as {
         repository: string | null;

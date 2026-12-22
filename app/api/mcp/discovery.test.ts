@@ -84,7 +84,7 @@ describe('a Repository', () => {
 
   test('names the default Agents: its own assignment first, then the installation-wide one', async () => {
     const agent = (name: string) => {
-      const result = h.core.agents.createAgent({ name, instructions: 'x' });
+      const result = h.core.agents.create({ name, instructions: 'x' });
       return result.ok ? result.value.name : '';
     };
     const global = agent('Global');
@@ -101,13 +101,13 @@ describe('a Repository', () => {
 
   test('names no default Agent when its own assignment was emptied', async () => {
     const agent = (name: string) => {
-      const result = h.core.agents.createAgent({ name, instructions: 'x' });
+      const result = h.core.agents.create({ name, instructions: 'x' });
       return result.ok ? result.value.name : '';
     };
     const local = agent('Local');
     h.core.agents.assign(null, 'free-watch', agent('Global'));
     h.core.agents.assign('pages', 'free-watch', local);
-    h.core.agents.deleteAgent(local);
+    h.core.agents.delete(local);
 
     const repository = await read(await h.connect(alice), 'automator://repositories/pages');
 
@@ -148,9 +148,8 @@ describe('connections and Agents', () => {
   });
 
   test('Agents are listed by name only, 10 per page', async () => {
-    const seeded = h.core.agents.listAgents().length;
-    for (let i = seeded + 1; i <= 11; i++)
-      h.core.agents.createAgent({ name: `Agent-${i}`, instructions: 'secret recipe' });
+    const seeded = h.core.agents.list().length;
+    for (let i = seeded + 1; i <= 11; i++) h.core.agents.create({ name: `Agent-${i}`, instructions: 'secret recipe' });
     const client = await h.connect(alice);
 
     const first = await read(client, 'automator://agents');

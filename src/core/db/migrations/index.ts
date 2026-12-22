@@ -921,4 +921,12 @@ CREATE UNIQUE INDEX ux_agent_assignment_repository
   ON agent_assignments(repository, workflow_type) WHERE repository IS NOT NULL;
 `,
   },
+  {
+    version: 34,
+    // A Run records which Agent it resolved to (name, source and content hash) at start, since file Agents can change.
+    sql: `ALTER TABLE runs ADD COLUMN resolved_agent TEXT;
+ALTER TABLE runs ADD COLUMN agent_source TEXT CHECK (agent_source IN ('db', 'file'));
+ALTER TABLE runs ADD COLUMN agent_hash TEXT;
+`,
+  },
 ];

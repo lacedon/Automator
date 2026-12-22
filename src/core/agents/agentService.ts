@@ -58,20 +58,23 @@ const legacyNames: Record<'mr-watch' | 'jira-watch' | 'ticket-adhoc', string> = 
   'ticket-adhoc': 'Ticket Ad-hoc',
 };
 
+// What `renameReferences` changed: the alias row and the rowids it moved per table.
+export type RenameRecord = { aliasId: number | null; moved: Record<string, number[]> };
+
 export type AgentServiceOptions = {
   // True when an Agent of this name is still held by another source, so references to it survive a delete.
   heldElsewhere?: (name: string) => boolean;
 };
 
-export type ResolvedAgent = {
-  agent: Agent | null;
+export type ResolvedAgent<T = Agent> = {
+  agent: T | null;
   template: OperationTemplate | null;
   assignmentScope: 'override' | 'repository' | 'default' | 'blocked';
   // The explicitly chosen name when no Agent holds it (nor any alias of it); the caller fails the Run.
   missingAgent: string | null;
 };
 
-// References are by name (case-insensitive). Only DB Agents exist today.
+// The DB layer of the Agents: references are by name (case-insensitive). The AgentRegistry unifies it with file Agents.
 export class AgentService {
   constructor(
     private readonly db: Database,
@@ -94,21 +97,65 @@ export class AgentService {
 
   // The Agent a reference resolves to: a live Agent holding the name wins, else the rename chain is followed.
   findAgent(name: string): Agent | null {
-    const live = this.getAgent(name);
+    return this.followRenames(name, (candidate) => this.getAgent(candidate));
+  }
+
+  // Resolves `name` with `holder` (the live holder of a name, from any source). A live holder always wins. Otherwise
+  // the rename chain is followed forward (old name -> current name); an old name that was renamed to different names
+  // (several alias rows, e.g. the seeded duplicate Defaults) is ambiguous and ends the lookup rather than picking an
+  // arbitrary Agent. When nothing is found forward, the chain is followed backwards: a rename records its alias before
+  // the file is renamed, so after an interrupted rename the new name resolves to the Agent still holding the old one.
+  // Several different live holders among the old names stay unresolved.
+  followRenames<T>(name: string, holder: (name: string) => T | null): T | null {
+    const live = holder(name);
     if (live !== null) return live;
+    const forward = this.followForward(name, holder);
+    return forward.ambiguous ? null : (forward.found ?? this.followBackward(name, holder));
+  }
+
+  private followForward<T>(name: string, holder: (name: string) => T | null): { found: T | null; ambiguous: boolean } {
     const seen = new Set([name.toLowerCase()]);
     let current = name;
     for (;;) {
-      const next = this.db
-        .prepare('SELECT new_name FROM agent_renames WHERE old_name = ? ORDER BY id DESC LIMIT 1')
-        .pluck()
-        .get(current) as string | undefined;
-      if (next === undefined || seen.has(next.toLowerCase())) return null;
+      // Names already visited are loops back (renamed back and on again), not alternatives.
+      const targets = (
+        this.db
+          .prepare('SELECT DISTINCT new_name FROM agent_renames WHERE old_name = ?')
+          .pluck()
+          .all(current) as string[]
+      ).filter((target) => !seen.has(target.toLowerCase()));
+      if (targets.length === 0) return { found: null, ambiguous: false };
+      if (targets.length > 1) return { found: null, ambiguous: true };
+      const next = targets[0]!;
       seen.add(next.toLowerCase());
-      const agent = this.getAgent(next);
-      if (agent !== null) return agent;
+      const found = holder(next);
+      if (found !== null) return { found, ambiguous: false };
       current = next;
     }
+  }
+
+  private followBackward<T>(name: string, holder: (name: string) => T | null): T | null {
+    const seen = new Set([name.toLowerCase()]);
+    let level = [name];
+    while (level.length > 0) {
+      const olds = new Map<string, string>();
+      for (const current of level) {
+        const rows = this.db
+          .prepare('SELECT DISTINCT old_name FROM agent_renames WHERE new_name = ?')
+          .pluck()
+          .all(current) as string[];
+        for (const old of rows) if (!seen.has(old.toLowerCase())) olds.set(old.toLowerCase(), old);
+      }
+      const holders = new Map<string, T>();
+      for (const [lower, old] of olds) {
+        seen.add(lower);
+        const found = holder(old);
+        if (found !== null) holders.set(lower, found);
+      }
+      if (holders.size > 0) return holders.size === 1 ? [...holders.values()][0]! : null;
+      level = [...olds.values()];
+    }
+    return null;
   }
 
   private nameError(name: string, exceptId: number | null): AppError | null {
@@ -159,25 +206,55 @@ export class AgentService {
              blocked_tools = ?, updated_at = ? WHERE id = ? RETURNING *`,
           )
           .get(input.name, input.instructions, ...profileColumns(input), Date.now(), current.id);
-        if (input.name !== current.name) this.moveReferences(current.name, input.name);
+        // References to a name another source still holds keep pointing at that holder.
+        if (input.name !== current.name && this.options.heldElsewhere?.(current.name) !== true) {
+          this.renameReferences(current.name, input.name);
+        }
         return ok(toAgent(row));
       })
       .immediate();
   }
 
-  private moveReferences(from: string, to: string): void {
+  // Moves the references (Automations, assignments, Chats, queued/running Runs) of `from` to `to` and records the alias.
+  // Run inside the caller's transaction. Returns what it changed, for `undoRenameReferences`.
+  renameReferences(from: string, to: string): RenameRecord {
+    const moved = this.moveReferences(from, to);
+    if (from.toLowerCase() === to.toLowerCase()) return { aliasId: null, moved };
+    const aliasId = Number(
+      this.db
+        .prepare('INSERT INTO agent_renames (old_name, new_name, renamed_at) VALUES (?, ?, ?)')
+        .run(from, to, Date.now()).lastInsertRowid,
+    );
+    return { aliasId, moved };
+  }
+
+  // Compensates a `renameReferences(from, to)` whose follow-up failed: exactly the rows it moved go back to `from`
+  // (rows that already named `to` stay) and the alias row is removed. Run inside the caller's transaction.
+  undoRenameReferences(from: string, to: string, record: RenameRecord): void {
+    for (const [table, ids] of Object.entries(record.moved)) {
+      if (ids.length === 0) continue;
+      this.db
+        .prepare(
+          `UPDATE ${table} SET agent = ? WHERE agent = ? COLLATE NOCASE AND rowid IN (SELECT value FROM json_each(?))`,
+        )
+        .run(from, to, JSON.stringify(ids));
+    }
+    if (record.aliasId !== null) this.db.prepare('DELETE FROM agent_renames WHERE id = ?').run(record.aliasId);
+  }
+
+  private moveReferences(from: string, to: string): Record<string, number[]> {
+    const moved: Record<string, number[]> = {};
     const move = (table: string, extra = ''): void => {
-      this.db.prepare(`UPDATE ${table} SET agent = ? WHERE agent = ? COLLATE NOCASE${extra}`).run(to, from);
+      moved[table] = this.db
+        .prepare(`UPDATE ${table} SET agent = ? WHERE agent = ? COLLATE NOCASE${extra} RETURNING rowid`)
+        .pluck()
+        .all(to, from) as number[];
     };
     move('watches');
     move('agent_assignments');
     move('chat_sessions');
     move('runs', " AND status IN ('queued', 'running')");
-    if (from.toLowerCase() !== to.toLowerCase()) {
-      this.db
-        .prepare('INSERT INTO agent_renames (old_name, new_name, renamed_at) VALUES (?, ?, ?)')
-        .run(from, to, Date.now());
-    }
+    return moved;
   }
 
   assignmentReferences(name: string): AgentAssignment[] {
@@ -198,12 +275,16 @@ export class AgentService {
         const agent = this.getAgent(name);
         if (agent === null) return null;
         this.db.prepare('DELETE FROM agents WHERE id = ?').run(agent.id);
-        if (this.options.heldElsewhere?.(agent.name) === true) return [];
-        const references = this.assignmentReferences(agent.name);
-        this.db.prepare('UPDATE agent_assignments SET agent = NULL WHERE agent = ? COLLATE NOCASE').run(agent.name);
-        return references;
+        return this.options.heldElsewhere?.(agent.name) === true ? [] : this.clearAssignments(agent.name);
       })
       .immediate();
+  }
+
+  // Clears the assignments naming `name` (the Agent is gone) and returns them. Run inside the caller's transaction.
+  clearAssignments(name: string): AgentAssignment[] {
+    const references = this.assignmentReferences(name);
+    this.db.prepare('UPDATE agent_assignments SET agent = NULL WHERE agent = ? COLLATE NOCASE').run(name);
+    return references;
   }
 
   assign(repository: string | null, workflowType: WorkflowType, agent: string): void {
@@ -259,9 +340,19 @@ export class AgentService {
 
   // An explicitly chosen Agent never falls back to assignments; an assignment naming a missing Agent counts as cleared.
   resolve(repository: string, workflowType: WorkflowType, chosenName: string | null = null): ResolvedAgent {
+    return this.resolveWith((name) => this.findAgent(name), repository, workflowType, chosenName);
+  }
+
+  // `find` looks a name up in the active sources (following renames).
+  resolveWith<T>(
+    find: (name: string) => T | null,
+    repository: string,
+    workflowType: WorkflowType,
+    chosenName: string | null = null,
+  ): ResolvedAgent<T> {
     const template = this.getTemplate(workflowType);
     if (chosenName !== null) {
-      const chosen = this.findAgent(chosenName);
+      const chosen = find(chosenName);
       return {
         agent: chosen,
         template,
@@ -269,8 +360,8 @@ export class AgentService {
         missingAgent: chosen === null ? chosenName : null,
       };
     }
-    const assigned = (row: { agent: string | null } | undefined, scope: 'repository' | 'default'): ResolvedAgent => {
-      const agent = row === undefined || row.agent === null ? null : this.findAgent(row.agent);
+    const assigned = (row: { agent: string | null } | undefined, scope: 'repository' | 'default'): ResolvedAgent<T> => {
+      const agent = row === undefined || row.agent === null ? null : find(row.agent);
       const blocked = row !== undefined && agent === null;
       return { agent, template, assignmentScope: blocked ? 'blocked' : scope, missingAgent: null };
     };

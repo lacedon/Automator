@@ -7,7 +7,7 @@ import { fakeClock } from '../../../test/helpers/clock';
 import { testConfig } from '../../../test/helpers/config';
 import { insertWatch, tempDb } from '../../../test/helpers/db';
 import { testRepositories } from '../../../test/helpers/repositories';
-import { AgentService } from '../agents/agentService';
+import { AgentRegistry } from '../agents/agentRegistry';
 import { ChatSessionService } from '../chats/chatSessionService';
 import { QueueService } from '../queue/queueService';
 import type { Database } from '../db/open';
@@ -47,7 +47,7 @@ function setup() {
   });
   const deps = {
     db: t.db,
-    agents: new AgentService(t.db),
+    agents: new AgentRegistry({ db: t.db, agentsConfig: () => ({ source: 'db', dir: '/nonexistent', saveTo: 'db' }) }),
     clock,
     config,
     repositories,

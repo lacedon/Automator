@@ -25,6 +25,8 @@ export interface WatchServiceDeps {
   repositories: RepositoryService;
   queue: QueueService;
   dataDir: DataDir;
+  // Validates an Agent chosen for a new Automation against the configured sources (default: DB Agents only).
+  agentRef?: (name: string) => { name: string } | { error: AppError };
   preview?: (t: ParsedTarget, repository: string) => Promise<TargetPreview | null>;
 }
 
@@ -173,7 +175,7 @@ export class WatchService {
     if (badModel) return err(badModel);
     let agent: string | null = null;
     if (input.agent !== undefined) {
-      const checked = checkAgentRef(this.deps.db, input.agent);
+      const checked = (this.deps.agentRef ?? ((name) => checkAgentRef(this.deps.db, name)))(input.agent);
       if ('error' in checked) return err(checked.error);
       agent = checked.name;
     }

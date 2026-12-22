@@ -40,7 +40,7 @@ function setup() {
     core.close();
     fs.rmSync(path.dirname(config.dataDir), { recursive: true, force: true });
   });
-  return { core, clock, gitlab, open };
+  return { core, clock, gitlab, open, config };
 }
 
 describe('createCore', () => {
@@ -155,5 +155,30 @@ describe('createCore', () => {
       assignmentScope: 'default',
       agent: { instructions: '' },
     });
+  });
+
+  test('Automations, ad-hoc Runs and Chats name file agents when the config includes the folder (AC10, AC11)', async () => {
+    const { core, config } = setup();
+    const dir = path.join(config.configDir, 'agents-folder');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'Filey.md'), '---\nname: Filey\n---\nFile body\n');
+    const options = () => core.read.formOptions(null).agents.map((a) => a.name);
+
+    expect(options()).not.toContain('Filey');
+    expect(await core.queue.requestAdhoc({ repository: 'pages', prompt: 'p', agent: 'filey' })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_INPUT', field: 'agent' },
+    });
+
+    // The config is read on every use, so switching the source needs no restart.
+    config.agents = { source: 'both', dir, saveTo: 'db' };
+    expect(options()).toContain('Filey');
+    expect(await core.queue.requestAdhoc({ repository: 'pages', prompt: 'p', agent: 'filey' })).toMatchObject({
+      ok: true,
+      value: { run: { agent: 'Filey' } },
+    });
+    const watch = core.watches.create({ target: MR_URL, repository: 'pages', agent: 'FILEY' });
+    expect(watch).toMatchObject({ ok: true, value: { agent: 'Filey' } });
+    expect(core.agents.resolve('pages', 'mr-watch', 'filey').agent).toMatchObject({ source: 'file' });
   });
 });

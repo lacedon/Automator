@@ -36,7 +36,7 @@ import { precheckFor, type Prechecks } from '../prechecks/index';
 import type { Snapshot } from '../prechecks/types';
 import type { ProviderExit, ProviderLaunchers, RunningProcess } from './providerLauncher';
 import { applyOutcome, type RunFinal } from './outcomeApplier';
-import type { AgentService } from '../agents/agentService';
+import type { AgentRegistry } from '../agents/agentRegistry';
 import { buildAdhocPrompt, buildInteractivePrompt, buildWatchPrompt } from './promptBuilder';
 import { closeWatch } from '../watches/needsYou';
 import type { RepositoryService } from '../repositories/repositoryService';
@@ -98,7 +98,7 @@ export interface RunExecutorDeps {
   // Recovery uses it to turn an unpicked in-turn answer into an `answer` turn.
   queue: QueueService;
   prechecks: Prechecks;
-  agents: AgentService;
+  agents: Pick<AgentRegistry, 'resolve'>;
   currentBranch?(cwd: string): Promise<string | null>;
   // Recovery only: whether `pid` still is one of our provider session processes (a pid can be reused by an unrelated
   // process after a reboot). `names` are the executable names to expect.
@@ -385,6 +385,14 @@ export class RunExecutor {
     const { agent, template, missingAgent } = this.deps.agents.resolve(run.repository, run.workflowType, chosenAgent);
     if (missingAgent !== null) {
       return failure('AGENT_NOT_FOUND', `Agent "${missingAgent}" was not found`);
+    }
+    if (agent !== null) {
+      db.prepare('UPDATE runs SET resolved_agent = ?, agent_source = ?, agent_hash = ? WHERE id = ?').run(
+        agent.name,
+        agent.source,
+        agent.hash,
+        run.id,
+      );
     }
     const agentInstructions = agent?.instructions.trim() ?? '';
     if (agentInstructions === '') {

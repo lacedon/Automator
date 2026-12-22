@@ -3,11 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Document, isMap, isScalar, parseDocument, stringify, type Scalar } from 'yaml';
+import { isValidAgentName } from '../agentName';
 
 export const AGENT_FILE_MAX_BYTES = 256 * 1024;
 const BOM = String.fromCharCode(0xfeff);
-const MAX_NAME_LENGTH = 100;
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const HANDLED_KEYS = new Set(['name', 'description', 'allowedTools', 'blockedTools', 'tools']);
 
 export type FileAgentErrorCode =
@@ -56,9 +55,7 @@ export type AgentFileChanges = {
 
 export type NewAgentFile = AgentFileChanges & { name: string };
 
-export function isValidAgentName(name: string): boolean {
-  return name.length <= MAX_NAME_LENGTH && NAME_PATTERN.test(name);
-}
+export { isValidAgentName };
 
 export function resolveAgentsDir(dir: string, options: FolderOptions = {}): string {
   const home = options.homeDir ?? os.homedir();

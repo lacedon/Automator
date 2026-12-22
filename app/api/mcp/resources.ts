@@ -129,7 +129,7 @@ export const RESOURCES: ResourceDefinition[] = [
     query: ['cursor'],
     description: 'Agents an Automation can use (agent: the name).',
     read(ctx, _vars, query) {
-      const agents = ctx.core.agents.listAgents().map(({ name, description }) => ({ name, description }));
+      const agents = ctx.core.agents.selectable().map(({ name, description }) => ({ name, description }));
       return paginate(agents, query.cursor);
     },
   },

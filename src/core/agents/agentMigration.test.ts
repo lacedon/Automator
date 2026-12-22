@@ -112,9 +112,10 @@ describe('agent name migration (AC35-AC37)', () => {
     }
 
     const name = (id: number) => db.prepare('SELECT name FROM agents WHERE id = ?').pluck().get(id) as string;
-    expect(s.seeded.map((a) => name(a.id))).toEqual(['default', 'default-2', 'default-3', 'default-4', 'default-5']);
+    // Already valid names are kept as they are; only collisions get a suffix.
+    expect(s.seeded.map((a) => name(a.id))).toEqual(['Default', 'Default-2', 'Default-3', 'Default-4', 'Default-5']);
     expect(name(s.slash)).toBe('default-mrWatch');
-    expect([name(s.dupA), name(s.dupB), name(s.dupC)]).toEqual(['reviewer', 'reviewer-2', 'reviewer-3']);
+    expect([name(s.dupA), name(s.dupB), name(s.dupC)]).toEqual(['Reviewer', 'reviewer-2', 'reviewer-3']);
     expect(isValidAgentName(name(s.messy))).toBe(true);
     for (const row of db.prepare('SELECT name FROM agents').all() as { name: string }[]) {
       expect(isValidAgentName(row.name)).toBe(true);
@@ -134,13 +135,13 @@ describe('agent name migration (AC35-AC37)', () => {
         .prepare("SELECT agent FROM agent_assignments WHERE repository = 'pages' AND workflow_type = ?")
         .pluck()
         .get(workflow);
-    expect(assignment('mr-watch')).toBe('reviewer');
+    expect(assignment('mr-watch')).toBe('Reviewer');
     expect(assignment('jira-watch')).toBeNull();
     expect(assignment('free-watch')).toBeNull();
     // Default assignments follow their agents.
     expect(
       db.prepare('SELECT agent FROM agent_assignments WHERE repository IS NULL ORDER BY rowid').pluck().all(),
-    ).toEqual(['default', 'default-2', 'default-3', 'default-4', 'default-5']);
+    ).toEqual(['Default', 'Default-2', 'Default-3', 'Default-4', 'Default-5']);
 
     expect(db.pragma('foreign_key_check')).toEqual([]);
     expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
@@ -185,6 +186,28 @@ describe('agent name migration (AC35-AC37)', () => {
       { chat_id: 1, wizard_json: null },
       { chat_id: 2, wizard_json: null },
     ]);
+  });
+
+  test('Runs record the resolved Agent name, source and content hash; old Runs keep NULL (AC16)', () => {
+    const db = legacyDb();
+    db.prepare(
+      `INSERT INTO runs (repository, status, trigger, priority, reason, model, queued_at)
+       VALUES ('pages', 'finished', 'manual', 1, 'r', 'm', ?)`,
+    ).run(T);
+    migrate(db);
+    const columns = db.pragma('table_info(runs)') as { name: string }[];
+    expect(columns.map((c) => c.name)).toEqual(
+      expect.arrayContaining(['resolved_agent', 'agent_source', 'agent_hash']),
+    );
+    expect(db.prepare('SELECT resolved_agent, agent_source, agent_hash FROM runs').get()).toEqual({
+      resolved_agent: null,
+      agent_source: null,
+      agent_hash: null,
+    });
+    expect(() => db.prepare("UPDATE runs SET agent_source = 'elsewhere'").run()).toThrow();
+    expect(() =>
+      db.prepare("UPDATE runs SET resolved_agent = 'x', agent_source = 'file', agent_hash = 'h'").run(),
+    ).not.toThrow();
   });
 
   test('names are unique case-insensitively after migration', () => {

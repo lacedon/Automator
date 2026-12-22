@@ -314,8 +314,8 @@ describe('chats', () => {
   });
 
   test('picks an Agent by position so callback data stays under 64 bytes, and starts the chat with its name', async () => {
-    const long = `an-agent-${'x'.repeat(100)}`;
-    core.agents.createAgent({ name: long, instructions: 'be long' });
+    const long = `an-agent-${'x'.repeat(80)}`;
+    core.agents.create({ name: long, instructions: 'be long' });
     await login();
     await say('/chat');
     await press('wz:repo:0');

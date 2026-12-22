@@ -49,6 +49,7 @@
     "runInProgress": "运行 #{runId} 正在进行中。",
     "jiraDisabled": "配置中已禁用 Jira。",
     "nameTaken": "已存在名为“{name}”的 Agent。",
+    "conflict": "打开后此项已被更改，因此未保存任何内容。请刷新页面后重试。",
     "forbidden": "你没有执行此操作的权限。",
     "notFound": "它已不存在。",
     "unknownRepository": "未知仓库“{name}”",

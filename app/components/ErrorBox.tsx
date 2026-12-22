@@ -27,6 +27,8 @@ function describe(error: SimpleError, t: T): string {
       return t('jiraDisabled');
     case 'NAME_TAKEN':
       return t('nameTaken', { name: error.name });
+    case 'CONFLICT':
+      return t('conflict');
     case 'FORBIDDEN':
       return t('forbidden');
     case 'NOT_FOUND':

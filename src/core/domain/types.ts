@@ -115,6 +115,10 @@ export interface Run {
   reviewUnresolved: boolean;
   model: string;
   agent: string | null;
+  // The Agent the Run actually started with; null until it resolved one (and for Runs from before this was recorded).
+  resolvedAgent: string | null;
+  agentSource: 'db' | 'file' | null;
+  agentHash: string | null;
   queuedAt: number;
   startedAt: number | null;
   endedAt: number | null;
