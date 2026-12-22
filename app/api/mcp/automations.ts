@@ -1,6 +1,7 @@
-import { formatDuration, intervalFor, type Watch } from '@core/index';
+import { formatDuration, intervalFor, type Watch, type WatchState } from '@core/index';
 import type { Context } from './context';
-import { notFound } from './errors';
+import { invalidInput, notFound } from './errors';
+import { paginate } from './paging';
 import { hidePaths } from './paths';
 import { uriOf } from './uri';
 
@@ -38,6 +39,43 @@ export function visibleAutomation(ctx: Context, id: number): Watch {
   const watch = ctx.core.watches.get(id);
   if (watch === null || !ctx.sees(watch.repository)) throw notFound('Automation not found');
   return watch;
+}
+
+const STATES: readonly WatchState[] = ['active', 'paused', 'needs_you', 'closed'];
+
+function visibleAutomations(ctx: Context, filter: { state?: WatchState; repository?: string } = {}) {
+  return ctx.core.watches.list(filter).filter((watch) => ctx.sees(watch.repository));
+}
+
+export function automationList(ctx: Context, query: { state?: string; repository?: string; cursor?: string }) {
+  const state = STATES.find((s) => s === query.state);
+  if (query.state !== undefined && state === undefined) {
+    throw invalidInput('state', `state must be one of ${STATES.join(', ')}`);
+  }
+  let repository: string | undefined;
+  if (query.repository !== undefined) {
+    repository = ctx.core.repositories.get(query.repository)?.name;
+    // Hidden and unknown Repositories look the same: nothing in them.
+    if (repository === undefined) return paginate([], query.cursor);
+  }
+  const page = paginate(visibleAutomations(ctx, { state, repository }), query.cursor);
+  return { ...page, items: page.items.map((watch) => automationItem(ctx, watch)) };
+}
+
+export function needsYouList(ctx: Context, cursor: string | undefined) {
+  const page = paginate(visibleAutomations(ctx, { state: 'needs_you' }), cursor);
+  return {
+    ...page,
+    items: page.items.map((watch) => ({
+      uri: uriOf('automations', watch.id),
+      id: watch.id,
+      title: watch.name ?? watch.title,
+      repository: watch.repository,
+      reason: hidePaths(ctx.core, watch.needsYouReason ?? ''),
+      since: time(watch.needsYouSince),
+      runUri: watch.needsYouRunId === null ? null : uriOf('runs', watch.needsYouRunId),
+    })),
+  };
 }
 
 export function automationItem(ctx: Context, watch: Watch) {

@@ -1,0 +1,194 @@
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { read, readError, setup, unwrap, type Actor, type Harness } from './testing';
+
+vi.mock('../../lib/core', async () => {
+  const { holder } = await import('./testHolder');
+  return { getCore: () => holder.core };
+});
+
+let h: Harness;
+let alice: Actor; // reads Alpha
+let gina: Actor; // reads everything
+
+beforeEach(() => {
+  h = setup();
+  alice = h.user('alice', ['read', h.alpha]);
+  gina = h.user('gina', ['read', null]);
+});
+afterEach(() => h.close());
+
+const add = (n: number, repository = 'pages') =>
+  unwrap(
+    h.core.watches.create({ target: `https://example.com/${repository}/${n}`, repository, instructions: 'Watch it' }),
+  ).id;
+
+const needsYou = (id: number, reason: string, runId: number | null = null) =>
+  h.core.db
+    .prepare(
+      "UPDATE watches SET state = 'needs_you', needs_you_reason = ?, needs_you_since = ?, needs_you_run_id = ? WHERE id = ?",
+    )
+    .run(reason, Date.parse('2026-10-21T09:00:00Z'), runId, id);
+
+const ids = async (uri: string, actor = gina, query = '') =>
+  (await read(await h.connect(actor, query), uri)).items.map((item: { id: number }) => item.id);
+
+describe('the list', () => {
+  test('items have the documented fields, and their uri reads the Automation', async () => {
+    const id = add(1);
+    const client = await h.connect(alice);
+
+    const [item] = (await read(client, 'automator://automations')).items;
+
+    expect(item).toEqual({
+      uri: `automator://automations/${id}`,
+      id,
+      name: null,
+      title: 'https://example.com/pages/1',
+      kind: 'free',
+      repository: 'pages',
+      state: 'active',
+      interval: '2h',
+      nextCheckAt: new Date(h.clock.now()).toISOString(),
+    });
+    expect(await read(client, item.uri)).toEqual({
+      ...item,
+      targetUrl: 'https://example.com/pages/1',
+      instructions: 'Watch it',
+      model: 'claude-sonnet-4.5',
+      modelIsDefault: true,
+      intervalIsDefault: true,
+      initialReview: 'baseline-only',
+      initialReviewIsDefault: true,
+      agentId: null,
+      precheckInstructions: null,
+      precheckScript: null,
+      precheckProblem: null,
+      needsYouReason: null,
+      needsYouSince: null,
+      closedReason: null,
+      actions: ['pause', 'close', 'runNow'],
+      lastRun: null,
+      runsUri: `automator://automations/${id}/runs`,
+      createdAt: new Date(h.clock.now()).toISOString(),
+      updatedAt: new Date(h.clock.now()).toISOString(),
+    });
+  });
+
+  test('filters by state and Repository, alone, together and in either order', async () => {
+    const a = add(1, 'pages');
+    const b = add(2, 'pages');
+    const c = add(3, 'api');
+    unwrap(h.core.watches.pause(b));
+    unwrap(h.core.watches.pause(c));
+
+    expect(await ids('automator://automations')).toEqual([a, b, c]);
+    expect(await ids('automator://automations?state=paused')).toEqual([b, c]);
+    expect(await ids('automator://automations?repository=pages')).toEqual([a, b]);
+    expect(await ids('automator://automations?state=paused&repository=PAGES')).toEqual([b]);
+    expect(await ids('automator://automations?repository=pages&state=paused')).toEqual([b]);
+  });
+
+  test('pages at 10 and keeps the filters on later pages', async () => {
+    for (let n = 1; n <= 12; n++) add(n, 'pages');
+    for (let n = 13; n <= 15; n++) add(n, 'api');
+    const client = await h.connect(gina);
+
+    const first = await read(client, 'automator://automations?repository=pages');
+    const second = await read(client, `automator://automations?repository=pages&cursor=${first.nextCursor}`);
+
+    expect(first.items).toHaveLength(10);
+    expect(second.items.map((item: { repository: string }) => item.repository)).toEqual(['pages', 'pages']);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  test('shows only visible Automations', async () => {
+    const visible = add(1, 'pages');
+    add(2, 'api');
+    add(3, 'tools');
+
+    expect(await ids('automator://automations', alice)).toEqual([visible]);
+    expect(await ids('automator://automations', gina, '?project=Alpha')).toEqual([visible]);
+    expect(await ids('automator://automations?repository=api', alice)).toEqual([]);
+    expect(await ids('automator://automations?repository=nope', alice)).toEqual([]);
+  });
+
+  test('refuses an unknown state', async () => {
+    const error = await readError(await h.connect(gina), 'automator://automations?state=busy');
+
+    expect(error.code).toBe(-32602);
+    expect(error.data).toMatchObject({ code: 'INVALID_INPUT' });
+  });
+});
+
+describe('one Automation', () => {
+  test.each(['automator://automations/999', 'automator://automations/x', 'HIDDEN'])('%s is not found', async (uri) => {
+    const hidden = add(1, 'api');
+
+    const error = await readError(await h.connect(alice), uri === 'HIDDEN' ? `automator://automations/${hidden}` : uri);
+
+    expect(error.data).toMatchObject({ code: 'NOT_FOUND', isRetryable: false });
+  });
+
+  test('hides server paths in the pre-check problem and the Needs you reason', async () => {
+    const id = add(1);
+    const folder = h.core.repositories.get('pages')!.folder;
+    needsYou(id, `Script failed in ${path.join(h.core.dataDir.root, 'prechecks', '1')}`);
+    h.core.db.prepare('UPDATE watches SET precheck_problem = ? WHERE id = ?').run(`No such file: ${folder}/x.sh`, id);
+
+    const automation = await read(await h.connect(alice), `automator://automations/${id}`);
+
+    expect(automation.needsYouReason).toBe('Script failed in <path>');
+    expect(automation.precheckProblem).toBe('No such file: <path>');
+  });
+});
+
+describe('needs-you', () => {
+  test('lists only visible Automations that wait for a human, with reason and time', async () => {
+    add(1);
+    const waiting = add(2);
+    const hidden = add(3, 'api');
+    needsYou(waiting, 'Which branch?');
+    needsYou(hidden, 'Secret question');
+
+    expect(await read(await h.connect(alice), 'automator://needs-you')).toEqual({
+      items: [
+        {
+          uri: `automator://automations/${waiting}`,
+          id: waiting,
+          title: 'https://example.com/pages/2',
+          repository: 'pages',
+          reason: 'Which branch?',
+          since: '2026-10-21T09:00:00.000Z',
+          runUri: null,
+        },
+      ],
+      nextCursor: null,
+    });
+  });
+
+  test('pages at 10', async () => {
+    for (let n = 1; n <= 11; n++) needsYou(add(n), 'why');
+    const client = await h.connect(gina);
+
+    const first = await read(client, 'automator://needs-you');
+
+    expect(first.items).toHaveLength(10);
+    expect((await read(client, `automator://needs-you?cursor=${first.nextCursor}`)).items).toHaveLength(1);
+  });
+});
+
+test('the Automation resources are listed', async () => {
+  const client = await h.connect(alice);
+
+  expect((await client.listResources()).resources.map((r) => r.uri)).toEqual(
+    expect.arrayContaining(['automator://automations', 'automator://needs-you']),
+  );
+  expect((await client.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate)).toEqual(
+    expect.arrayContaining([
+      'automator://automations{?state,repository,cursor}',
+      'automator://automations/{id}',
+      'automator://needs-you{?cursor}',
+    ]),
+  );
+});

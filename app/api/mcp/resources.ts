@@ -1,4 +1,5 @@
 import { formatDuration, type WorkflowType } from '@core/index';
+import { automationDetail, automationList, needsYouList } from './automations';
 import type { Context } from './context';
 import { invalidInput, notFound } from './errors';
 import { paginate } from './paging';
@@ -90,6 +91,11 @@ function connections(ctx: Context) {
   return [...found.keys()].sort().map((key) => found.get(key)!);
 }
 
+function idOf(value: string): number {
+  if (!/^\d{1,15}$/.test(value)) throw notFound('Resource not found');
+  return Number(value);
+}
+
 export const RESOURCES: ResourceDefinition[] = [
   {
     name: 'projects',
@@ -131,6 +137,27 @@ export const RESOURCES: ResourceDefinition[] = [
     query: ['cursor'],
     description: 'GitHub, GitLab and Jira connections of the visible Repositories.',
     read: (ctx, _vars, query) => paginate(connections(ctx), query.cursor),
+  },
+  {
+    name: 'automations',
+    path: ['automations'],
+    query: ['state', 'repository', 'cursor'],
+    description: 'Automations, optionally by state (active, paused, needs_you, closed) and Repository.',
+    read: (ctx, _vars, query) => automationList(ctx, query),
+  },
+  {
+    name: 'automation',
+    path: ['automations', ':id'],
+    query: [],
+    description: 'Settings, instructions, state, allowed actions and last Run of one Automation.',
+    read: (ctx, vars) => automationDetail(ctx, idOf(vars.id!)),
+  },
+  {
+    name: 'needs-you',
+    path: ['needs-you'],
+    query: ['cursor'],
+    description: 'Automations waiting for a human decision, with the reason.',
+    read: (ctx, _vars, query) => needsYouList(ctx, query.cursor),
   },
 ];
 
