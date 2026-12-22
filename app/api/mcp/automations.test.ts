@@ -188,6 +188,22 @@ describe('needs-you', () => {
     });
   });
 
+  test('links the Run that asked', async () => {
+    const id = add(1);
+    const runId = h.core.queue.enqueueWatch({
+      watchId: id,
+      repository: 'pages',
+      trigger: 'schedule',
+      reason: 'due',
+      model: 'claude-sonnet-4.5',
+    }).id;
+    needsYou(id, 'why', runId);
+
+    const [item] = (await read(await h.connect(alice), 'automator://needs-you')).items;
+
+    expect(item.runUri).toBe(`automator://runs/${runId}`);
+  });
+
   test('pages at 10', async () => {
     for (let n = 1; n <= 11; n++) needsYou(add(n), 'why');
     const client = await h.connect(gina);

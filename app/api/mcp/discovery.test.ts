@@ -157,6 +157,29 @@ describe('connections and Agents', () => {
     expect(items).toContainEqual({ type: 'gitlab', name: 'bare', host: 'git.example.com:8443' });
   });
 
+  test('connections are ordered by type, then name', async () => {
+    await h.close();
+    const extra = { host: 'https://git2.example.com', tokenEnv: 'T' };
+    h = setup({ config: { gitlab: { zeta: extra, alpha: extra } } });
+    const { folder } = h.core.repositories.get('pages')!;
+    // Repository order is the reverse of connection order.
+    for (const [name, gitlab] of [
+      ['a-repo', 'zeta'],
+      ['z-repo', 'alpha'],
+    ] as const) {
+      unwrap(h.core.repositories.create({ name, folder, gitlab, github: null, jira: null, validate: [] }));
+    }
+
+    const { items } = await read(await h.connect(), 'automator://connections');
+
+    expect(items.map((c: { type: string; name: string }) => `${c.type}/${c.name}`)).toEqual([
+      'gitlab/alpha',
+      'gitlab/corp',
+      'gitlab/zeta',
+      'jira/corp',
+    ]);
+  });
+
   test('connections page at 10', async () => {
     const connections = Object.fromEntries(
       Array.from({ length: 10 }, (_, i) => [`extra-${i}`, { host: `https://git${i}.example.com`, tokenEnv: 'T' }]),
@@ -177,7 +200,20 @@ describe('connections and Agents', () => {
 
 test('no response reveals a secret, a token variable or a folder', async () => {
   const client = await h.connect(gina);
-  const uris = ['projects', 'repositories', 'repositories/pages', 'agents', 'connections'];
+  const { id } = unwrap(
+    h.core.watches.create({ target: 'https://example.com/s', repository: 'pages', instructions: 'Watch it' }),
+  );
+  const run = h.core.queue.enqueueWatch({
+    watchId: id,
+    repository: 'pages',
+    trigger: 'schedule',
+    reason: 'due',
+    model: 'claude-sonnet-4.5',
+  });
+  const uris = [
+    ...['projects', 'repositories', 'repositories/pages', 'agents', 'connections', 'needs-you'],
+    ...['automations', `automations/${id}`, `automations/${id}/runs`, `runs/${run.id}`],
+  ];
 
   const text = JSON.stringify(await Promise.all(uris.map((path) => read(client, `automator://${path}`))));
 
@@ -235,6 +271,15 @@ describe('preview_target', () => {
 
   test('describes a merge request', async () => {
     expect(await preview(alice, { target: mrUrl, repository: 'pages' })).toEqual({
+      isError: false,
+      body: { kind: 'mr', preview: mr },
+    });
+  });
+
+  test('accepts the Repository name in any case', async () => {
+    unwrap(h.core.projects.setRepositories(h.alpha, ['pages']));
+
+    expect(await preview(alice, { target: mrUrl, repository: 'PAGES' })).toEqual({
       isError: false,
       body: { kind: 'mr', preview: mr },
     });

@@ -23,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   core.close();
 });
@@ -51,6 +52,39 @@ test.each([
 
   expect(response.status).toBe(401);
   expect(response.headers.get('www-authenticate')).toBe('Bearer realm="Automator"');
+});
+
+test.each([
+  [
+    'an expired',
+    (userId: number) => {
+      const created = core.users.createToken(userId, 'old', Date.now() + 1000);
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2000 });
+      return created;
+    },
+  ],
+  [
+    'a revoked',
+    (userId: number) => {
+      const created = core.users.createToken(userId, 'gone', null);
+      if (created.ok) core.users.revokeToken(userId, created.value.id);
+      return created;
+    },
+  ],
+  [
+    'a disabled user’s',
+    (userId: number) => {
+      const created = core.users.createToken(userId, 'mine', null);
+      core.users.setDisabled(userId, true);
+      return created;
+    },
+  ],
+])('%s token gets 401', (_name, make) => {
+  const userId = core.users.list().find((u) => u.username === 'alice')!.id;
+  const created = make(userId);
+  if (!created.ok) throw new Error(JSON.stringify(created.error));
+
+  expect(call({ authorization: `Bearer ${created.value.token}` }).status).toBe(401);
 });
 
 test('a busy database answers 503', async () => {

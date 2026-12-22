@@ -69,6 +69,14 @@ describe('the Runs of an Automation', () => {
     });
   });
 
+  test('show how a Run ended', async () => {
+    finish(queue(), { result_status: 'error', interrupted: 'timeout' });
+
+    const [run] = (await read(await h.connect(alice), `automator://automations/${id}/runs`)).items;
+
+    expect(run).toMatchObject({ resultStatus: 'error', interrupted: 'timeout' });
+  });
+
   test('one Run has its details', async () => {
     const runId = finish(queue(), {
       branch: 'fix/login',

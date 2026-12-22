@@ -80,8 +80,8 @@ describe('connecting', () => {
     const client = await connect(mode);
 
     expect(client.getNegotiatedProtocolVersion()).toBe(version);
-    expect((await client.listResources()).resources).toEqual(expect.any(Array));
-    expect((await client.listTools()).tools).toEqual(expect.any(Array));
+    expect((await client.listResources()).resources.map((r) => r.uri)).toContain('automator://automations');
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('create_automation');
     await client.close();
   });
 });
@@ -140,7 +140,21 @@ describe('request handling', () => {
   });
 
   test.each(['GET', 'DELETE'])('%s answers 405', async (method) => {
-    expect((await send(URL_, { method, headers: bearer() })).status).toBe(405);
+    const response = await send(URL_, { method, headers: bearer() });
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('POST');
+  });
+
+  test('a busy database while checking the Projects answers 503', async () => {
+    vi.spyOn(core.projects, 'list').mockImplementation(() => {
+      throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+    });
+
+    const response = await send(`${URL_}?project=Alpha`, { method: 'POST', headers: bearer() });
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: 'UNAVAILABLE', isRetryable: true } });
   });
 });
 
@@ -162,6 +176,13 @@ describe('the mcp.enabled setting', () => {
     start({ mcp: { enabled: false } });
 
     expect((await send(URL_, { method, headers: bearer() })).status).toBe(404);
+  });
+
+  test('the Origin check comes before the setting', async () => {
+    core.close();
+    start({ mcp: { enabled: false } });
+
+    expect((await initialize({ ...bearer(), origin: 'http://x' })).status).toBe(403);
   });
 
   test('enabled: false still answers 401 without a token', async () => {
