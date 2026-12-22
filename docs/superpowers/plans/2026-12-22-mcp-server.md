@@ -272,6 +272,12 @@ Tested through `automator://projects` and `automator://repositories`.
 - By hand: from pi, OpenCode and Claude Code, read a resource and confirm the `?project=` restriction applies.
 - `GLOSSARY.md` entry and a short ADR for the endpoint and its access rules.
 
+### Results (2026-12-22)
+
+- Goals 1 to 8 are implemented, one commit each.
+- By hand, against the built app: MCP Inspector (CLI mode) read resources, listed templates and created an Automation. pi 1.10.0, OpenCode 2.3.2 and Claude Code each read `automator://repositories` with `?project=Demo` and did not see the Repository outside that Project. Copilot CLI is not installed, so it is unchecked.
+- `test/e2e/smoke.spec.ts` "create form shows unknown repository error" fails in a checkout whose path contains spaces. This is not caused by this work.
+
 ## Risk to accept
 
 MCP writes no code, but `instructions`, `note` and `extraInstructions` are prompts for a coding agent that has shell access on the server. A prompt injection in content an AI client reads could lead it to submit harmful instructions. A Run acts with the Automation owner's permissions and credentials, not the caller's. Users with `write` can already do all of this in the UI; the difference is that a model can now do it.
