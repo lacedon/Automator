@@ -454,11 +454,46 @@ curl -u me:secret -X POST http://127.0.0.1:3000/api/runs \
 curl -u me:secret http://127.0.0.1:3000/api/runs/7
 ```
 
+## MCP server
+
+The web app serves an [MCP](https://modelcontextprotocol.io) server at `/api/mcp`, on the same host and port as the dashboard, so an AI agent can create and manage Automations. It is on by default; switch it off in `automator.config.json` (the change applies without a restart):
+
+```json
+"mcp": { "enabled": false }
+```
+
+**Connecting.** Create an access token at `/account` and configure your client with a Streamable HTTP server and the header `Authorization: Bearer <token>`. Only access tokens work here (no password, no session cookie), and requests sent by web pages (with an `Origin` header) are refused. The client acts with your permissions. For example, with Claude Code:
+
+```sh
+claude mcp add --transport http automator http://127.0.0.1:3000/api/mcp --header "Authorization: Bearer atk_..."
+```
+
+**Limiting it to Projects.** Add one or more `project` parameters to the URL: `/api/mcp?project=Billing&project=Web`. The client then sees only those Projects, and Repositories without a Project are hidden. An unknown, unreadable or empty value, or any other parameter, is refused with `403`. This narrows what one client configuration sees; it does not restrict the token itself.
+
+**Reading** is done through resources:
+
+| Resource                                                                              | Content                                                       |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `automator://projects`                                                                | Projects                                                      |
+| `automator://repositories`, `automator://repositories/{name}`                         | Repositories; provider, models, default intervals and Agents  |
+| `automator://agents`, `automator://connections`                                       | Agents; GitHub, GitLab and Jira connections (names and hosts) |
+| `automator://automations` (`?state=`, `?repository=`), `automator://automations/{id}` | Automations and their settings                                |
+| `automator://needs-you`                                                               | Automations waiting for a human                               |
+| `automator://automations/{id}/runs`, `automator://runs/{id}`                          | Run history                                                   |
+| `automator://runs/{id}/transcript`                                                    | Transcript, 20,000 characters per page                        |
+
+Lists return 10 items and a `nextCursor`; pass it back as `?cursor=`. Names in URIs are percent-encoded.
+
+**Changing** things is done through tools: `preview_target`, `create_automation`, `update_automation`, `pause_automation`, `resume_automation`, `close_automation`, `reopen_automation`, `run_automation_now`. Automations cannot be deleted, Ad-hoc runs are not exposed, and no tool can create, change or clear a pre-check script. Failures carry a `code` and `isRetryable`. Every write is recorded in the security log.
+
+`instructions`, `note` and `extraInstructions` are prompts for a coding agent with shell access on the server, and a Run acts with the Automation owner's permissions. Give a token to an AI client only if you would let it submit those.
+
+**Trying it by hand.** Run `npx @modelcontextprotocol/inspector`, choose Streamable HTTP, enter the URL and add the `Authorization` header.
+
 ## Out of scope for v1
 
 - Token-level streaming of transcripts (providers that emit whole messages show them as they complete)
 - Editing secrets from the dashboard
-- An MCP tool or skill that lets Copilot create Automations itself (easy to add later on top of the CLI)
 - Worktrees or automatic cloning (see [ADR 0001](./docs/adr/0001-serialize-runs-in-configured-repository-folders.md))
 
 ## Telegram bot

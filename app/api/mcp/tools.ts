@@ -1,6 +1,7 @@
 import { ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { parseDuration, parseTarget, type AppError, type Result } from '@core/index';
+import { audit } from '../../lib/audit';
 import { automationDetail, visibleAutomation } from './automations';
 import type { Context } from './context';
 import { McpFailure, invalidInput, notFound, toFailure } from './errors';
@@ -224,14 +225,34 @@ function parse(schema: z.ZodType, args: unknown): unknown {
 
 const content = (body: unknown) => [{ type: 'text' as const, text: JSON.stringify(body) }];
 
+// Who changed what, and how it ended. Never instructions or notes.
+function auditWrite(ctx: Context, name: string, args: unknown, result: string, created: number | undefined) {
+  const input = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
+  const automation = created ?? (typeof input.id === 'number' ? input.id : undefined);
+  const text = (key: string) => (typeof input[key] === 'string' ? { [key]: input[key] } : {});
+  audit(`mcp ${name}`, {
+    user: ctx.userId,
+    result,
+    ...(automation === undefined ? {} : { automation }),
+    ...(name === 'create_automation' ? { ...text('repository'), ...text('target') } : {}),
+  });
+}
+
 // Validation and every failure are handled here: the SDK's defaults answer in plain text with the raw message.
 export async function callTool(ctx: Context, name: string, args: unknown) {
   const found = TOOLS.find((candidate) => candidate.name === name);
   if (found === undefined) throw new ProtocolError(-32602, `Unknown tool: ${name}`);
+  const writes = !found.annotations?.readOnlyHint;
   try {
-    return { content: content(await found.run(ctx, parse(found.input, args))) };
+    const body = await found.run(ctx, parse(found.input, args));
+    if (writes) {
+      const { automation } = body as { automation?: { id: number } };
+      auditWrite(ctx, name, args, 'ok', automation?.id);
+    }
+    return { content: content(body) };
   } catch (error) {
     const { code, message, isRetryable, field } = toFailure(error);
+    if (writes) auditWrite(ctx, name, args, code, undefined);
     return { content: content({ error: { code, message, isRetryable, field } }), isError: true };
   }
 }
