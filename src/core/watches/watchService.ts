@@ -71,6 +71,8 @@ function blankToNull(value: string | null | undefined): string | null {
 }
 
 export const MAX_NAME_LENGTH = 120;
+// Far longer than any useful check interval. Without a bound, the next check time can leave the range of a Date.
+const MAX_INTERVAL_MS = 365 * 86_400_000;
 
 function invalidName(name: string | null | undefined): AppError | null {
   const trimmed = name?.trim();
@@ -79,11 +81,12 @@ function invalidName(name: string | null | undefined): AppError | null {
 }
 
 function invalidInterval(intervalMs: number | null | undefined): AppError | null {
-  if (intervalMs === null || intervalMs === undefined || (Number.isInteger(intervalMs) && intervalMs > 0)) return null;
+  if (intervalMs === null || intervalMs === undefined) return null;
+  if (Number.isInteger(intervalMs) && intervalMs > 0 && intervalMs <= MAX_INTERVAL_MS) return null;
   return {
     code: 'INVALID_INPUT',
     field: 'intervalMs',
-    message: `Interval must be a positive whole number of milliseconds, got ${intervalMs}`,
+    message: `Interval must be a positive whole number of milliseconds, at most 365 days, got ${intervalMs}`,
   };
 }
 

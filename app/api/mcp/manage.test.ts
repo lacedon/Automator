@@ -187,3 +187,17 @@ describe('unexpected failures', () => {
     expect(body.error.message).not.toContain('secret');
   });
 });
+
+test('an interval over 365 days is refused and leaves the lists readable', async () => {
+  const client = await h.connect(alice);
+
+  for (const [name, args] of [
+    ['create_automation', { target: 'https://example.com/other', repository: 'pages', instructions: 'x' }],
+    ['update_automation', { id }],
+  ] as const) {
+    const result = await call(client, name, { ...args, interval: '999999999d' });
+
+    expect(result.body.error).toMatchObject({ code: 'INVALID_INPUT', field: 'interval' });
+  }
+  expect(h.core.watches.list()).toHaveLength(1);
+});

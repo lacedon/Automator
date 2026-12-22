@@ -110,6 +110,17 @@ describe('WatchService.create', () => {
     expect(w).toMatchObject({ kind: 'free', instructions: 'Summarize' });
   });
 
+  test('an interval over 365 days is INVALID_INPUT', () => {
+    const { service } = setup();
+    const year = 365 * 86_400_000;
+    expect(service.create({ target: MR, repository: 'pages', intervalMs: year + 1 })).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_INPUT', field: 'intervalMs' },
+    });
+    const created = value(service.create({ target: MR, repository: 'pages', intervalMs: year }));
+    expect(service.update(created.id, { intervalMs: year + 1 })).toMatchObject({ ok: false });
+  });
+
   test('invalid intervalMs is INVALID_INPUT', () => {
     const { db, service } = setup();
     for (const intervalMs of [0, -5, 1.5]) {

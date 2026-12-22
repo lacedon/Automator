@@ -29,7 +29,8 @@ export function failureOf(ctx: Context, error: AppError): McpFailure {
     case 'INVALID_TARGET':
       return new McpFailure('INVALID_TARGET', error.message);
     case 'INVALID_INPUT':
-      return invalidInput(error.field, hidePaths(ctx.core, error.message));
+      // The service's name for it is not the tool's.
+      return invalidInput(error.field === 'intervalMs' ? 'interval' : error.field, hidePaths(ctx.core, error.message));
     case 'MISSING_INSTRUCTIONS':
       return new McpFailure('MISSING_INSTRUCTIONS', 'Free-form Automations need instructions', 'instructions');
     case 'DUPLICATE_WATCH':
