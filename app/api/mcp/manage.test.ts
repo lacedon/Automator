@@ -232,3 +232,9 @@ test('an error about a missing Repository folder does not show the folder', asyn
   expect(result.body.error.message).toContain('<path>');
   expect(result.body.error.message).not.toContain(folder);
 });
+
+test.each([true, false])('run now passes on reviewUnresolved: %s', async (reviewUnresolved) => {
+  const result = await call(await h.connect(alice), 'run_automation_now', { id, reviewUnresolved });
+
+  expect(h.core.read.run(result.body.runId)!.reviewUnresolved).toBe(reviewUnresolved);
+});
