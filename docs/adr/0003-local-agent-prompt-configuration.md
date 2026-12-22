@@ -1,5 +1,7 @@
 # Agent prompt configuration belongs in local SQLite
 
+> Superseded by [ADR 0008](./0008-agents-as-files-and-names.md): Agents may now also live as files in `agents.dir` and are identified by name. Assignments and operation templates still live in SQLite as described here.
+
 Agent instructions, Repository/Workflow type assignments, and optional shared operation templates live in the installation's SQLite database under `dataDir`, not tracked prompt files, application JSON, or GitLab. This keeps prompt policy local and lets Repositories select reusable Agents without coupling their instructions to application releases.
 
 ## Consequences
