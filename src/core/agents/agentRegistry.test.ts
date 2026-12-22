@@ -533,6 +533,16 @@ describe('Export to file (AC23)', () => {
     expect(s.registry.list().find((a) => a.source === 'db')).toMatchObject({ shadowed: true });
   });
 
+  test('honours allowAllTools as stored: no tool keys even with a hidden allow-list', () => {
+    const s = setup({ source: 'db' });
+    s.dbAgent('wide', { allowAllTools: true, allowedTools: ['Read'], blockedTools: ['Bash'] });
+    s.ok(s.registry.exportToFile('wide'));
+    const text = s.file('wide.md');
+    expect(text).not.toContain('allowedTools');
+    expect(text).not.toContain('tools:');
+    expect(text).toContain('blockedTools');
+  });
+
   test('is unavailable in files mode', () => {
     const s = setup({ source: 'files' });
     s.dbAgent('x');

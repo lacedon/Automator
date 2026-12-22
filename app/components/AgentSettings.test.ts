@@ -34,6 +34,12 @@ test('buildAgentDeletionMessage preserves the unassigned wording', () => {
   );
 });
 
+test('buildAgentDeletionMessage warns about open Automations and Chats that would dangle', () => {
+  expect(buildAgentDeletionMessage('Reviewer', [], new Map(), t, { automations: 2, chats: 1 })).toBe(
+    'Delete Agent "Reviewer"? It is not assigned anywhere. 2 open Automations and 1 open Chat name this Agent and will fail with AGENT_NOT_FOUND.',
+  );
+});
+
 const html = (node: ReturnType<typeof createElement>) =>
   renderToStaticMarkup(
     // eslint-disable-next-line react/no-children-prop -- the provider's props type requires children
@@ -132,8 +138,14 @@ test('the sub-agent table lists every provider with its support and enforcement 
     expect(markup.toLowerCase()).toContain(provider === 'claude-code' ? 'claude code' : provider);
   }
   expect(markup.match(new RegExp(`>${en.AgentSettings.supported}<`, 'g'))).toHaveLength(
-    Object.values(SUB_AGENT_SUPPORT).reduce((n, s) => n + Number(s.oneShot) + Number(s.interactive), 0),
+    Object.values(SUB_AGENT_SUPPORT).reduce(
+      (n, s) => n + Number(s.oneShot) + Number(s.interactive && s.interactiveUnverified !== true),
+      0,
+    ),
   );
+  // Claude Code Chats pass the sub-agents through an unverified ACP `_meta` assumption.
+  expect(SUB_AGENT_SUPPORT['claude-code'].interactiveUnverified).toBe(true);
+  expect(markup).toContain(`>${en.AgentSettings.unverified}<`);
   expect(markup).toContain(en.AgentSettings.gapCodex);
   expect(markup).toContain(en.AgentSettings.limitCopilot);
 });

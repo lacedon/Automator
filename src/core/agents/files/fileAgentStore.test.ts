@@ -409,6 +409,14 @@ describe('AC18 create', () => {
     expect(a).toMatchObject({ name: 'tl-x', description: 'Desc', allowedTools: ['Read'], instructions: 'Do things' });
     expect(readAgentFolder(fresh).agents[0]!.hash).toBe(a.hash);
   });
+  it('always writes a description so Claude Code and Copilot can see the agent', () => {
+    const a = createAgentFile(dir, { name: 'nodesc', instructions: 'x' });
+    expect(a.description).toBe('Automator agent nodesc');
+    const raw = fs.readFileSync(path.join(dir, 'nodesc.md'), 'utf8');
+    const front = /^---\n([\s\S]*?)\n---/.exec(raw)![1]!;
+    expect(front).toContain('name: nodesc');
+    expect(front).toContain('description: Automator agent nodesc');
+  });
   it('never overwrites an existing file (case-insensitive)', () => {
     put('Dup.md', 'x');
     expect(() => createAgentFile(dir, { name: 'dup', instructions: 'y' })).toThrowError(

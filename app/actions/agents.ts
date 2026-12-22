@@ -79,12 +79,14 @@ export async function saveAgent(
   const guard = await requireAdmin();
   if (!guard.ok) return { ...guard, values };
   const { originalName, expectedHash, source, ...fields } = input.value;
+  const allowAll = fields.allowAllTools !== undefined;
   const agent = {
     name: fields.name,
     description: fields.description,
     instructions: fields.instructions,
-    allowAllTools: fields.allowAllTools !== undefined,
-    allowedTools: toolList(fields.allowedTools),
+    allowAllTools: allowAll,
+    // The allow-list is hidden while allow-all is ticked, so it must not linger.
+    allowedTools: allowAll ? [] : toolList(fields.allowedTools),
     blockedTools: toolList(fields.blockedTools),
   };
   const agents = getCore().agents;
@@ -188,10 +190,12 @@ function deletionTarget(name: string, source: 'db' | 'file' | undefined): Regist
   return agents.list().find((a) => a.source === source && a.name.toLowerCase() === name.toLowerCase()) ?? null;
 }
 
+export type AgentDeletionImpact = { assignments: AgentAssignment[]; automations: number; chats: number };
+
 export async function agentDeletionImpact(
   name: string,
   source?: 'db' | 'file',
-): Promise<ActionResult<AgentAssignment[]>> {
+): Promise<ActionResult<AgentDeletionImpact>> {
   const input = parseInput(nameSchema, name);
   if (!input.ok) return input;
   const from = parseInput(optionalSource, source);
@@ -204,7 +208,12 @@ export async function agentDeletionImpact(
   const kept = getCore()
     .agents.list()
     .some((a) => a.name.toLowerCase() === target.name.toLowerCase() && a.source !== target.source);
-  return { ok: true, value: kept ? [] : getCore().agents.assignmentReferences(target.name) };
+  if (kept) return { ok: true, value: { assignments: [], automations: 0, chats: 0 } };
+  const agents = getCore().agents;
+  return {
+    ok: true,
+    value: { assignments: agents.assignmentReferences(target.name), ...agents.openReferences(target.name) },
+  };
 }
 
 export async function deleteAgent(name: string, source?: 'db' | 'file'): Promise<ActionResult<AgentAssignment[]>> {

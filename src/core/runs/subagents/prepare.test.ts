@@ -232,15 +232,25 @@ describe('pi', () => {
       {
         name: 'reviewer',
         description: 'reviewer description',
-        promptFile: path.join(i.dir, 'reviewer.md'),
+        promptFile: path.join(i.dir, 'prompts', 'reviewer.md'),
         tools: ['read', 'grep'],
         excludeTools: ['bash', 'write'],
       },
     ]);
-    expect(fs.readFileSync(path.join(i.dir, 'reviewer.md'), 'utf8')).toBe('Instructions of reviewer');
+    expect(fs.readFileSync(path.join(i.dir, 'prompts', 'reviewer.md'), 'utf8')).toBe('Instructions of reviewer');
     expect(p.warnings).toEqual([]);
     p.cleanup();
     expect(fs.existsSync(i.dir)).toBe(false);
+  });
+
+  test('an agent named manifest.json cannot overwrite the manifest', () => {
+    const i = input({ provider: 'pi', agents: [agent('manifest.json')] });
+    const p = prepareSubAgents(i);
+    expect(() => JSON.parse(fs.readFileSync(path.join(i.dir, 'manifest.json'), 'utf8'))).not.toThrow();
+    expect(fs.readFileSync(path.join(i.dir, 'prompts', 'manifest.json.md'), 'utf8')).toBe(
+      'Instructions of manifest.json',
+    );
+    p.cleanup();
   });
 
   test('allow-all sub-agent has tools: null; unknown allowed tool names warn', () => {

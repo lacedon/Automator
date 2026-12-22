@@ -5,7 +5,7 @@
 //   { bin, model, agents: [{ name, description, promptFile, tools: string[] | null, excludeTools: string[] }] }
 // It registers one tool, `automator_subagent` ({ agent, task }), that runs the named agent as a child pi process:
 //   pi --mode json -p --no-extensions --no-session [--model M] --append-system-prompt <file>
-//      [--tools a,b] [--exclude-tools c,d] "<task>"
+//      [--tools a,b] [--exclude-tools c,d] -- "<task>"
 // The child loads no extensions, so it has no sub-agent tool itself (depth 1). It inherits the parent environment
 // (so the same auth), and its tool lists come from the manifest, which Automator already intersected with the Run
 // agent's policy and runs.denyTools.
@@ -49,6 +49,8 @@ function runChild(manifest, agent, task, signal) {
       agent.promptFile,
       ...(Array.isArray(agent.tools) ? ['--tools', agent.tools.join(',')] : []),
       ...(agent.excludeTools?.length > 0 ? ['--exclude-tools', agent.excludeTools.join(',')] : []),
+      // `--` ends the options, so a model-written task that starts with `-` can never be read as a pi flag.
+      '--',
       task,
     ];
     const child = spawn(manifest.bin, args, { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });

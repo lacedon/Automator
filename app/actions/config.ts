@@ -1,12 +1,12 @@
 'use server';
 
-import os from 'node:os';
 import path from 'node:path';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import {
   agentSourceImpact,
   readEditableConfig,
+  resolveAgentsDir,
   writeEditableConfig,
   type AgentSourceImpact,
   type EditableConfig,
@@ -76,9 +76,7 @@ function sourceChangeImpact(current: unknown, edited: unknown): AgentSourceImpac
   if (!before.success || !after.success || before.data.source === after.data.source) return null;
   const proposed = after.data;
   const core = getCore();
-  const dir = proposed.dir.startsWith('~')
-    ? path.join(os.homedir(), proposed.dir.slice(1))
-    : path.resolve(core.config.configDir, proposed.dir);
+  const dir = resolveAgentsDir(proposed.dir, { configDir: core.config.configDir });
   return agentSourceImpact(core, { ...proposed, dir });
 }
 

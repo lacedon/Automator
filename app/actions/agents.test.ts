@@ -68,6 +68,15 @@ test('saveAgent creates an Agent and echoes nothing on success', async () => {
   expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
 });
 
+test('saveAgent does not keep a hidden allow-list when allow-all is ticked', async () => {
+  const result = await saveAgent(
+    null,
+    form({ name: 'Wide', instructions: 'x', allowAllTools: 'on', allowedTools: 'Read, Grep', blockedTools: 'Bash' }),
+  );
+  expect(result).toBeNull();
+  expect(core.agents.get('Wide')).toMatchObject({ allowAllTools: true, allowedTools: [], blockedTools: ['Bash'] });
+});
+
 test('saveAgent updates an existing Agent, renames it and reports a missing one', async () => {
   const agent = makeAgent('A');
   expect(await saveAgent(null, form({ originalName: 'A', name: 'B', instructions: 'y' }))).toBeNull();
@@ -189,7 +198,7 @@ test('agentDeletionImpact lists every affected reference without deleting', asyn
 
   const result = await agentDeletionImpact(agent.name);
   expect(result).toMatchObject({ ok: true });
-  expect(result.ok && result.value).toEqual([
+  expect(result.ok && result.value?.assignments).toEqual([
     { repository: null, workflowType: 'mr-watch', agent: agent.name },
     { repository: 'api', workflowType: 'free-adhoc', agent: agent.name },
     { repository: 'pages', workflowType: 'jira-watch', agent: agent.name },
@@ -200,14 +209,39 @@ test('agentDeletionImpact lists every affected reference without deleting', asyn
 
 test('agentDeletionImpact includes references added after an earlier lookup', async () => {
   const agent = makeAgent('A');
-  expect(await agentDeletionImpact(agent.name)).toMatchObject({ ok: true, value: [] });
+  expect(await agentDeletionImpact(agent.name)).toMatchObject({ ok: true, value: { assignments: [] } });
 
   core.agents.assign('pages', 'jira-watch', agent.name);
 
   expect(await agentDeletionImpact(agent.name)).toMatchObject({
     ok: true,
-    value: [{ repository: 'pages', workflowType: 'jira-watch', agent: agent.name }],
+    value: { assignments: [{ repository: 'pages', workflowType: 'jira-watch', agent: agent.name }] },
   });
+});
+
+test('agentDeletionImpact counts the open Automations and Chats that name the Agent', async () => {
+  makeAgent('A');
+  const watch = (target: string, state: string, name: string) =>
+    core.db
+      .prepare(
+        `INSERT INTO watches (kind, target_url, normalized_target, repository, title, state, created_at, updated_at, agent)
+         VALUES ('mr', 'u', ?, 'pages', 't', ?, 1, 1, ?)`,
+      )
+      .run(target, state, name);
+  watch('a', 'active', 'a');
+  watch('b', 'closed', 'A');
+  watch('c', 'active', 'Other');
+  const chat = (closed: number | null, name: string) =>
+    core.db
+      .prepare(
+        `INSERT INTO chat_sessions (mode, repository, provider, model, agent, created_at, last_activity_at, closed_at)
+         VALUES ('interactive', 'pages', 'copilot', 'm', ?, 1, 1, ?)`,
+      )
+      .run(name, closed);
+  chat(null, 'A');
+  chat(5, 'A');
+  chat(null, 'Other');
+  expect(await agentDeletionImpact('A')).toMatchObject({ ok: true, value: { automations: 1, chats: 1 } });
 });
 
 test('deleteAgent clears references to blocking null slots and returns them', async () => {

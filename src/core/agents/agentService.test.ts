@@ -328,8 +328,8 @@ describe('AgentService', () => {
       expect(agents.findAgent('a')).toBeNull();
     });
 
-    test('the seeded duplicate Default agents do not make an alias resolve to an arbitrary agent', () => {
-      const { agents, rename } = setup();
+    test('the seeded duplicate Default agents leave no alias, so only a real rename is followed', () => {
+      const { agents, rename, db } = setup();
       // A fresh database seeds several Agents called Default; the migration renamed the later ones.
       expect(agents.listAgents().map((a) => a.name)).toEqual([
         'Default',
@@ -338,8 +338,9 @@ describe('AgentService', () => {
         'Default-4',
         'Default-5',
       ]);
+      expect(db.prepare('SELECT COUNT(*) FROM agent_renames').pluck().get()).toBe(0);
       expect(rename('Default', 'main').ok).toBe(true);
-      expect(agents.findAgent('Default')).toBeNull();
+      expect(agents.findAgent('Default')?.name).toBe('main');
       expect(agents.findAgent('main')?.name).toBe('main');
     });
 

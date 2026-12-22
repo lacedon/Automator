@@ -192,7 +192,13 @@
     "repository": "Repositorio",
     "branch": "rama",
     "ticket": "Ticket",
-    "files": "Archivos"
+    "files": "Archivos",
+    "agent": "Agente",
+    "agentFile": "archivo",
+    "agentDb": "base de datos",
+    "subAgents": "Subagentes",
+    "subAgentWarning": "Aviso:",
+    "subAgentWithheld": "No expuesto: {name} ({reason})"
   },
   "Runs": {
     "all": "Todos los chats",
@@ -681,6 +687,7 @@
     "slotDefault": "Predeterminado",
     "deleteNone": "¿Eliminar el agente \"{name}\"? No está asignado en ningún sitio.",
     "deleteAssigned": "¿Eliminar el agente \"{name}\"? Está asignado a: {slots}. Cada uno de estos puestos quedará sin agente y bloqueará las ejecuciones hasta que asignes otro.",
+    "deleteDangling": "{automations, plural, one {# automatización abierta} other {# automatizaciones abiertas}} y {chats, plural, one {# chat abierto} other {# chats abiertos}} nombran a este agente y fallarán con AGENT_NOT_FOUND.",
     "name": "Nombre",
     "description": "Descripción",
     "instructions": "Instrucciones",
@@ -750,14 +757,15 @@
     "gapsCol": "Lagunas en la aplicación de la política de herramientas",
     "supported": "Compatible",
     "unsupported": "No compatible",
+    "unverified": "Sin verificar",
     "noLimit": "Ninguna",
     "limitCopilot": "Copilot no tiene una forma por proceso de añadir agentes, solo sus propias carpetas de agentes de usuario y de Repositorio, que Automator nunca escribe.",
     "limitCodex": "Codex no tiene una forma documentada por proceso de añadir agentes, solo sus propias carpetas de agentes de usuario y de Repositorio, que Automator nunca escribe.",
     "limitOpencode": "Los Chats interactivos usan opencode acp, que no puede iniciar un servidor privado, así que no se respeta una carpeta de agentes por proceso.",
     "gapClaudeCode": "Los patrones con argumentos en las herramientas bloqueadas, como Bash(...), se aplican como bloqueo de la herramienta completa. No está verificado si un subagente hereda runs.denyTools.",
-    "gapCodex": "Las listas de permitidas, las de bloqueadas y runs.denyTools no se pueden aplicar a los subagentes. Automator avisa por cada parte no vacía.",
+    "gapCodex": "No se exponen subagentes, así que no hay nada que aplicar.",
     "gapPi": "Automator aplica por sí mismo las listas de herramientas. Solo los nombres de herramienta desconocidos generan un aviso.",
-    "gapCopilot": "Los patrones con argumentos en herramientas bloqueadas, como shell(git push), no se aplican, y los nombres de herramienta fuera de la lista de alias de Copilot se ignoran sin avisar, así que Automator avisa por cada uno. La herencia de runs.denyTools no está verificada.",
+    "gapCopilot": "No se exponen subagentes, así que no hay nada que aplicar.",
     "gapOpencode": "runs.denyTools se puede escribir como reglas de denegación para el subagente, pero no se garantizan las discrepancias de nombres de herramienta ni la combinación con las reglas propias del usuario."
   },
   "ColorScheme": {

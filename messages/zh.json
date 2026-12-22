@@ -192,7 +192,13 @@
     "repository": "仓库",
     "branch": "分支",
     "ticket": "工单",
-    "files": "文件"
+    "files": "文件",
+    "agent": "智能体",
+    "agentFile": "文件",
+    "agentDb": "数据库",
+    "subAgents": "子智能体",
+    "subAgentWarning": "警告：",
+    "subAgentWithheld": "未提供：{name}（{reason}）"
   },
   "Runs": {
     "all": "所有聊天",
@@ -681,6 +687,7 @@
     "slotDefault": "默认",
     "deleteNone": "删除智能体“{name}”？它没有被分配到任何地方。",
     "deleteAssigned": "删除智能体“{name}”？它被分配到：{slots}。这些位置都将没有智能体，并会阻止运行，直到你分配其他智能体。",
+    "deleteDangling": "{automations, plural, other {# 个未关闭的自动化}}和{chats, plural, other {# 个未关闭的聊天}}引用了此智能体，并将以 AGENT_NOT_FOUND 失败。",
     "name": "名称",
     "description": "描述",
     "instructions": "指令",
@@ -750,14 +757,15 @@
     "gapsCol": "工具策略执行缺口",
     "supported": "支持",
     "unsupported": "不支持",
+    "unverified": "未验证",
     "noLimit": "无",
     "limitCopilot": "Copilot 没有按进程添加智能体的方式，只有它自己的用户和仓库智能体文件夹，而 Automator 从不写入这些文件夹。",
     "limitCodex": "Codex 没有文档记载的按进程添加智能体的方式，只有它自己的用户和仓库智能体文件夹，而 Automator 从不写入这些文件夹。",
     "limitOpencode": "交互式聊天使用 opencode acp，它无法启动私有服务器，因此按进程的智能体文件夹不会生效。",
     "gapClaudeCode": "被阻止工具中带参数的模式（例如 Bash(...)）按整个工具禁用来执行。子智能体是否继承 runs.denyTools 尚未验证。",
-    "gapCodex": "允许列表、禁止列表和 runs.denyTools 都无法对子智能体执行。Automator 会对每个非空部分发出警告。",
+    "gapCodex": "不会提供子智能体，因此无需执行任何限制。",
     "gapPi": "工具列表由 Automator 自己执行。只有未知的工具名称才会产生警告。",
-    "gapCopilot": "被阻止工具中带参数的模式（例如 shell(git push)）不会被执行，而 Copilot 别名列表之外的工具名称会被静默忽略，因此 Automator 会对每个发出警告。runs.denyTools 的继承尚未验证。",
+    "gapCopilot": "不会提供子智能体，因此无需执行任何限制。",
     "gapOpencode": "runs.denyTools 可以写成子智能体的拒绝规则，但工具名称不匹配以及与用户自有规则的合并无法保证。"
   },
   "ColorScheme": {

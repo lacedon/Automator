@@ -192,7 +192,13 @@
     "repository": "Repository",
     "branch": "branch",
     "ticket": "Ticket",
-    "files": "Files"
+    "files": "Files",
+    "agent": "Agent",
+    "agentFile": "file",
+    "agentDb": "database",
+    "subAgents": "Sub-agents",
+    "subAgentWarning": "Warning:",
+    "subAgentWithheld": "Not exposed: {name} ({reason})"
   },
   "Runs": {
     "all": "All chats",
@@ -681,6 +687,7 @@
     "slotDefault": "Default",
     "deleteNone": "Delete Agent \"{name}\"? It is not assigned anywhere.",
     "deleteAssigned": "Delete Agent \"{name}\"? It is assigned to: {slots}. Each of these slots will have no Agent and block Runs until you assign another one.",
+    "deleteDangling": "{automations, plural, one {# open Automation} other {# open Automations}} and {chats, plural, one {# open Chat} other {# open Chats}} name this Agent and will fail with AGENT_NOT_FOUND.",
     "name": "Name",
     "description": "Description",
     "instructions": "Instructions",
@@ -750,14 +757,15 @@
     "gapsCol": "Tool policy enforcement gaps",
     "supported": "Supported",
     "unsupported": "Not supported",
+    "unverified": "Unverified",
     "noLimit": "None",
     "limitCopilot": "Copilot has no per-process way to add agents, only its own user and Repository agent folders, which Automator never writes.",
     "limitCodex": "Codex has no documented per-process way to add agents, only its own user and Repository agent folders, which Automator never writes.",
     "limitOpencode": "Interactive Chats use opencode acp, which cannot start a private server, so a per-process agent folder is not honoured.",
     "gapClaudeCode": "Patterns with arguments in blocked tools, such as Bash(...), are enforced as a whole-tool denial. Whether a sub-agent inherits runs.denyTools is unverified.",
-    "gapCodex": "Allow lists, deny lists and runs.denyTools cannot be enforced for sub-agents. Automator warns for each non-empty part.",
+    "gapCodex": "No sub-agents are exposed, so there is nothing to enforce.",
     "gapPi": "Tool lists are enforced by Automator itself. Only unknown tool names produce a warning.",
-    "gapCopilot": "Blocked-tool patterns with arguments, such as shell(git push), are not enforced, and tool names outside the Copilot alias list are silently ignored, so Automator warns for each. Inheritance of runs.denyTools is unverified.",
+    "gapCopilot": "No sub-agents are exposed, so there is nothing to enforce.",
     "gapOpencode": "runs.denyTools can be written as deny rules for the sub-agent, but tool name mismatches and merging with the own rules of the user are not guaranteed."
   },
   "ColorScheme": {

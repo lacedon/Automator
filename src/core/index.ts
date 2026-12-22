@@ -47,6 +47,7 @@ export { ConfigError, loadConfig, loadDotenv, resolveSecrets, type Secrets } fro
 export { readEditableConfig, writeEditableConfig, type EditableConfig } from './config/editor';
 export type { Config } from './config/schema';
 export { agentsConfig, type AgentsConfig } from './config/agents';
+export { resolveAgentsDir } from './agents/files/fileAgentStore';
 export { ConfigResolver, type ConfigFor } from './config/resolver';
 export type { OverrideRow, OverrideValues } from './config/overrides';
 export type { Database } from './db/open';

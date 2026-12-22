@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { isValidAgentName, normalizeAgentNames, normalizeAgentName } from './agentName';
+import {
+  agentDescription,
+  isValidAgentName,
+  normalizeAgentNames,
+  normalizeAgentName,
+  uniqueAgentName,
+} from './agentName';
 
 describe('isValidAgentName', () => {
   test('accepts safe file stems and rejects everything else', () => {
@@ -59,5 +65,27 @@ describe('name length (one validator for DB and file agents)', () => {
     expect(isValidAgentName(first!)).toBe(true);
     expect(isValidAgentName(second!)).toBe(true);
     expect(first).not.toBe(second);
+  });
+});
+
+describe('README is reserved (the folder reader skips readme.md)', () => {
+  test('is rejected in any case', () => {
+    for (const name of ['README', 'readme', 'ReadMe']) expect(isValidAgentName(name)).toBe(false);
+    expect(isValidAgentName('readme-2')).toBe(true);
+  });
+  test('normalize and unique never produce it', () => {
+    expect(normalizeAgentName('README')).toBe('readme-agent');
+    expect(normalizeAgentName('Read Me')).toBe('readMe-agent');
+    expect(normalizeAgentName(' readme ')).toBe('readme-agent');
+    expect(uniqueAgentName('readme', new Set())).toBe('readme-agent');
+    expect(normalizeAgentNames(['README', 'readme'])).toEqual(['readme-agent', 'readme-agent-2']);
+  });
+});
+
+describe('agentDescription', () => {
+  test('falls back to a constant text naming the agent', () => {
+    expect(agentDescription('x', '')).toBe('Automator agent x');
+    expect(agentDescription('x', '  ')).toBe('Automator agent x');
+    expect(agentDescription('x', 'Real')).toBe('Real');
   });
 });

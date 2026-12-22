@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { SUB_AGENT_SUPPORT, type WorkflowType } from '@core/index';
+import { agentsConfig, SUB_AGENT_SUPPORT, type WorkflowType } from '@core/index';
 import { AgentSettings } from '../../components/AgentSettings';
 import { SubAgentSupport } from '../../components/SubAgentSupport';
 import { getCore } from '../../lib/core';
@@ -35,7 +35,7 @@ export default async function AgentSettingsPage() {
           status: core.repositories.status(repository.name),
         }))}
         workflows={WORKFLOWS}
-        mode={core.config.agents.source}
+        mode={agentsConfig(core.configs.forRepository(null)).source}
         problems={core.agents.problems()}
       />
       <SubAgentSupport support={SUB_AGENT_SUPPORT} />

@@ -16,11 +16,16 @@ function normalizeAgentNamesStep(db: Database): void {
   const names = normalizeAgentNames(agents.map((agent) => agent.name));
   const update = db.prepare('UPDATE agents SET name = ? WHERE id = ?');
   const alias = db.prepare('INSERT INTO agent_renames (old_name, new_name, renamed_at) VALUES (?, ?, ?)');
+  const held = new Set(names.map((name) => name.toLowerCase()));
   agents.forEach((agent, index) => {
     const next = names[index]!;
     if (next === agent.name) return;
     update.run(next, agent.id);
-    if (next.toLowerCase() !== agent.name.toLowerCase()) alias.run(agent.name, next, Date.now());
+    // A name that a live Agent still holds (seeded or user duplicates) is ambiguous and never resolves through an
+    // alias, so it is neither aliased nor logged.
+    const old = agent.name.toLowerCase();
+    if (old === next.toLowerCase() || held.has(old)) return;
+    alias.run(agent.name, next, Date.now());
     console.info(`migration: renamed Agent #${agent.id} "${agent.name}" to "${next}"`);
   });
 }

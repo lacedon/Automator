@@ -172,8 +172,41 @@ describe('agent name migration (AC35-AC37)', () => {
     // Renames are recorded and logged.
     const renames = db.prepare('SELECT old_name, new_name FROM agent_renames ORDER BY id').all();
     expect(renames).toContainEqual({ old_name: 'Default / MR Watch', new_name: 'default-mrWatch' });
-    expect(renames).toContainEqual({ old_name: 'reviewer', new_name: 'reviewer-2' });
+    // A name a live Agent still holds (or that several Agents shared) is not aliased: it would never resolve.
+    expect(renames.filter((r) => (r as { old_name: string }).old_name.toLowerCase() === 'reviewer')).toEqual([]);
+    expect(renames.filter((r) => (r as { old_name: string }).old_name.toLowerCase() === 'default')).toEqual([]);
     expect(lines.some((l) => l.includes('Default / MR Watch') && l.includes('default-mrWatch'))).toBe(true);
+    expect(lines.some((l) => l.includes('"Default"'))).toBe(false);
+  });
+
+  test('a fresh install (seeded duplicates only) logs nothing and records no aliases', () => {
+    const db = legacyDb();
+    const lines: string[] = [];
+    const info = console.info;
+    console.info = (m: string) => lines.push(m);
+    try {
+      migrate(db);
+    } finally {
+      console.info = info;
+    }
+    expect(lines).toEqual([]);
+    expect(db.prepare('SELECT COUNT(*) FROM agent_renames').pluck().get()).toBe(0);
+  });
+
+  test('an Agent named README is renamed so its file is never skipped', () => {
+    const db = legacyDb();
+    const id = addAgent(db, 'README');
+    migrate(db);
+    expect(db.prepare('SELECT name FROM agents WHERE id = ?').pluck().get(id)).toBe('readme-agent');
+  });
+
+  test('a foreign key violation names the offending rows', () => {
+    const db = legacyDb();
+    db.pragma('foreign_keys = OFF');
+    db.prepare('CREATE TABLE parent_t (id INTEGER PRIMARY KEY)').run();
+    db.prepare('CREATE TABLE child_t (p INTEGER REFERENCES parent_t(id))').run();
+    db.prepare('INSERT INTO child_t (p) VALUES (5)').run();
+    expect(() => migrate(db)).toThrow(/child_t/);
   });
 
   test('resets in-flight Telegram wizard state, whose agent choice used ids (AC15)', () => {

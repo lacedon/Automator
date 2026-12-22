@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Document, isMap, isScalar, parseDocument, stringify, type Scalar } from 'yaml';
-import { isValidAgentName } from '../agentName';
+import { agentDescription, isValidAgentName } from '../agentName';
 
 export const AGENT_FILE_MAX_BYTES = 256 * 1024;
 const BOM = String.fromCharCode(0xfeff);
@@ -656,7 +656,7 @@ export function createAgentFile(dir: string, input: NewAgentFile, options: Folde
   }
   assertNameFree(realRoot, input.name);
   const entries: [string, unknown][] = [['name', input.name]];
-  if (input.description) entries.push(['description', input.description]);
+  entries.push(['description', agentDescription(input.name, input.description ?? '')]);
   if (input.allowAllTools === false) entries.push(['allowedTools', input.allowedTools ?? []]);
   if (input.blockedTools && input.blockedTools.length > 0) entries.push(['blockedTools', input.blockedTools]);
   const instructions = normalizeBody(input.instructions ?? '');

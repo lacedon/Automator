@@ -20,8 +20,14 @@ export function migrate(db: Database): void {
         db.pragma(`user_version = ${version}`);
       }
       if (rebuilds) {
-        const violations = db.pragma('foreign_key_check') as unknown[];
-        if (violations.length > 0) throw new Error('Migration left foreign key violations');
+        const violations = db.pragma('foreign_key_check') as { table: string; rowid: number; parent: string }[];
+        if (violations.length > 0) {
+          const shown = violations
+            .slice(0, 10)
+            .map((v) => `${v.table}#${v.rowid} -> ${v.parent}`)
+            .join(', ');
+          throw new Error(`Migration left foreign key violations (${violations.length}): ${shown}`);
+        }
       }
       db.exec('COMMIT');
     } catch (e) {

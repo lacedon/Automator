@@ -1,3 +1,4 @@
+import { agentDescription } from '../../agents/agentName';
 import type { AgentRegistry, RegisteredAgent } from '../../agents/agentRegistry';
 import type { Database } from '../../db/open';
 import type { RunAgentSpec, SubAgentReport, SubAgentSpec } from './types';
@@ -24,7 +25,7 @@ export function subAgentSourceFor(
     .map((agent): SubAgentSpec => ({
       name: agent.name,
       // AC30
-      description: agent.description.trim() === '' ? `Automator agent ${agent.name}` : agent.description,
+      description: agentDescription(agent.name, agent.description),
       instructions: agent.instructions,
       ...policyOf(agent),
     }));

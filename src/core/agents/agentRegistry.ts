@@ -439,7 +439,7 @@ export class AgentRegistry {
     const snap: Snapshot = { config, useFiles: true, useDb: true, folder, dbAgents: [] };
     if (this.nameTaken(snap, row.name)) return err({ code: 'NAME_TAKEN', name: row.name });
     try {
-      const restricted = !row.allowAllTools || row.allowedTools.length > 0;
+      const restricted = !row.allowAllTools;
       const file = createAgentFile(
         config.dir,
         {
@@ -467,6 +467,15 @@ export class AgentRegistry {
 
   listAssignments(): AgentAssignment[] {
     return this.service.listAssignments();
+  }
+
+  // Open Automations and open Chats that name the Agent; they would fail with AGENT_NOT_FOUND once it is gone.
+  openReferences(name: string): { automations: number; chats: number } {
+    const count = (sql: string) => this.deps.db.prepare(sql).pluck().get(name) as number;
+    return {
+      automations: count("SELECT COUNT(*) FROM watches WHERE agent = ? COLLATE NOCASE AND state <> 'closed'"),
+      chats: count('SELECT COUNT(*) FROM chat_sessions WHERE agent = ? COLLATE NOCASE AND closed_at IS NULL'),
+    };
   }
 
   assignmentReferences(name: string): AgentAssignment[] {

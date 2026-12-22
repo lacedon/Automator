@@ -49,7 +49,10 @@ const sameAgent = (a: string | null | undefined, b: string | null | undefined): 
   a != null && b != null && a.toLowerCase() === b.toLowerCase();
 const INHERIT = '';
 
-type Translate = (key: 'slotDefault' | 'deleteNone' | 'deleteAssigned', values?: Record<string, string>) => string;
+type Translate = (
+  key: 'slotDefault' | 'deleteNone' | 'deleteAssigned' | 'deleteDangling',
+  values?: Record<string, string | number>,
+) => string;
 
 function describeReference(ref: AgentAssignment, labels: Map<WorkflowType, string>, t: Translate): string {
   return `${ref.repository ?? t('slotDefault')} · ${labels.get(ref.workflowType) ?? ref.workflowType}`;
@@ -60,10 +63,13 @@ export function buildAgentDeletionMessage(
   references: AgentAssignment[],
   labels: Map<WorkflowType, string>,
   t: Translate,
+  open: { automations: number; chats: number } = { automations: 0, chats: 0 },
 ): string {
-  return references.length === 0
-    ? t('deleteNone', { name })
-    : t('deleteAssigned', { name, slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
+  const base =
+    references.length === 0
+      ? t('deleteNone', { name })
+      : t('deleteAssigned', { name, slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
+  return open.automations + open.chats === 0 ? base : `${base} ${t('deleteDangling', open)}`;
 }
 
 export function AgentForm({ agent, rows }: { agent?: RegisteredAgent; rows?: number }) {
@@ -247,7 +253,7 @@ function AgentCard({
       ok: true,
       value: agent.shadowed
         ? t('deleteShadowed', { name: agent.name })
-        : buildAgentDeletionMessage(agent.name, result.value, labels, t),
+        : buildAgentDeletionMessage(agent.name, result.value.assignments, labels, t, result.value),
     };
   };
   return (

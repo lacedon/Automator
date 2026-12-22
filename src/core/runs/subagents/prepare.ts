@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { agentDescription } from '../../agents/agentName';
 import type { ProviderName } from '../../domain/types';
 import { buildClaude } from './claude';
 import { buildOpenCode, opencodeMajor } from './opencode';
@@ -16,8 +17,12 @@ const VALID_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // UNVERIFIED assumption (spike 3); pi is our own extension; opencode needs `--standalone`, which `opencode acp` does
 // not accept, so Chats are limited; Copilot and Codex have no documented per-process mechanism and neither CLI is
 // installed here (spikes 1 and 2 are open).
-export const SUB_AGENT_SUPPORT: Record<ProviderName, { oneShot: boolean; interactive: boolean; reason: string }> = {
-  'claude-code': { oneShot: true, interactive: true, reason: '' },
+// `interactiveUnverified`: Automator does it, but the provider side is an unverified assumption, so Settings says so.
+export const SUB_AGENT_SUPPORT: Record<
+  ProviderName,
+  { oneShot: boolean; interactive: boolean; interactiveUnverified?: boolean; reason: string }
+> = {
+  'claude-code': { oneShot: true, interactive: true, interactiveUnverified: true, reason: '' },
   pi: { oneShot: true, interactive: true, reason: '' },
   opencode: {
     oneShot: true,
@@ -126,7 +131,7 @@ export function prepareSubAgents(input: PrepareSubAgentsInput): PreparedSubAgent
     }
     resolved.push({
       name: agent.name,
-      description: agent.description.trim() === '' ? `Automator agent ${agent.name}` : agent.description,
+      description: agentDescription(agent.name, agent.description),
       instructions: agent.instructions,
       policy,
     });

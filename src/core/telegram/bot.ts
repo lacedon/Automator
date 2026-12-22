@@ -508,9 +508,10 @@ export class TelegramBot {
     ]);
   }
 
-  private async askOptions(chatId: number, wizard: Extract<Wizard, { step: 'options' }>): Promise<void> {
-    this.store.saveChatState(chatId, { wizard });
+  private async askOptions(chatId: number, shown: Extract<Wizard, { step: 'options' }>): Promise<void> {
     const options = this.s.read.formOptions(null);
+    const wizard = { ...shown, agentChoices: options.agents.map((a) => a.name) };
+    this.store.saveChatState(chatId, { wizard });
     const settings = options.byRepository[wizard.repository] ?? options;
     const agent = wizard.agent === null ? undefined : options.agents.find((a) => a.name === wizard.agent);
     const keyboard: InlineKeyboard = [
@@ -573,7 +574,9 @@ export class TelegramBot {
       }
       if (kind === 'agent') {
         if (value === 'none') return this.askOptions(chatId, { ...wizard, agent: null });
-        const agent = this.s.read.formOptions(null).agents[Number(value)];
+        // Resolved against the list the buttons were rendered from, then checked against the live one.
+        const name = wizard.agentChoices?.[Number(value)];
+        const agent = this.s.read.formOptions(null).agents.find((a) => a.name === name);
         if (agent === undefined) return this.say(chatId, 'That Agent is not available.');
         return this.askOptions(chatId, { ...wizard, agent: agent.name });
       }

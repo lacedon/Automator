@@ -2,7 +2,7 @@ import { useTranslations } from 'next-intl';
 import type { ProviderName } from '@core/index';
 import { providerLabel } from '../lib/providerLabel';
 
-type Support = Record<ProviderName, { oneShot: boolean; interactive: boolean }>;
+type Support = Record<ProviderName, { oneShot: boolean; interactive: boolean; interactiveUnverified?: boolean }>;
 
 // The static enforcement gaps of docs/investigations/111-provider-subagents.md, and the limits behind "not supported".
 const GAP_KEYS = {
@@ -49,7 +49,11 @@ export function SubAgentSupport({ support }: { support: Support }) {
                   <span>{mark(support[provider].oneShot)}</span>
                 </td>
                 <td className="nowrap-col">
-                  <span>{mark(support[provider].interactive)}</span>
+                  <span>
+                    {support[provider].interactive && support[provider].interactiveUnverified === true
+                      ? t('unverified')
+                      : mark(support[provider].interactive)}
+                  </span>
                 </td>
                 <td>{limit === null ? <span className="muted">{t('noLimit')}</span> : t(limit)}</td>
                 <td>{t(GAP_KEYS[provider])}</td>

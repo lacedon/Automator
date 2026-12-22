@@ -6,6 +6,15 @@ import { getCore } from '../../../lib/core';
 
 export const dynamic = 'force-dynamic';
 
+// A malformed percent-escape in the URL is a missing Agent, not a server error.
+function decodeName(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 export default async function AgentPage({
   params,
   searchParams,
@@ -13,7 +22,8 @@ export default async function AgentPage({
   params: Promise<{ name: string }>;
   searchParams: Promise<{ source?: string }>;
 }) {
-  const name = decodeURIComponent((await params).name);
+  const name = decodeName((await params).name);
+  if (name === null) notFound();
   const core = getCore();
   const t = await getTranslations('AgentSettings');
   // An old name still opens the renamed Agent (rename aliases).

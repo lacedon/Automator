@@ -17,7 +17,8 @@ const PI_TOOLS = new Set(['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
 
 export const buildPi: Adapter = (input, agents) => {
   const warnings: string[] = [];
-  fs.mkdirSync(input.dir, { recursive: true });
+  const promptsDir = path.join(input.dir, 'prompts');
+  fs.mkdirSync(promptsDir, { recursive: true });
   const manifestAgents = agents.map((agent) => {
     const { allowAll, allowed, blocked } = agent.policy;
     for (const tool of allowed) {
@@ -34,7 +35,8 @@ export const buildPi: Adapter = (input, agents) => {
         );
       }
     }
-    const promptFile = path.join(input.dir, `${agent.name}.md`);
+    // In their own folder so an agent named `manifest.json` cannot overwrite the manifest.
+    const promptFile = path.join(promptsDir, `${agent.name}.md`);
     fs.writeFileSync(promptFile, agent.instructions, { mode: 0o600 });
     return {
       name: agent.name,
