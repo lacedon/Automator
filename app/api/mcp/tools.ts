@@ -1,10 +1,11 @@
 import { ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { parseDuration, parseTarget, type AppError } from '@core/index';
-import { automationDetail } from './automations';
+import { parseDuration, parseTarget, type AppError, type Result } from '@core/index';
+import { automationDetail, visibleAutomation } from './automations';
 import type { Context } from './context';
 import { McpFailure, invalidInput, notFound, toFailure } from './errors';
 import { hidePaths } from './paths';
+import { uriOf } from './uri';
 
 type Tool<S extends z.ZodType = z.ZodType> = {
   name: string;
@@ -114,7 +115,96 @@ const createAutomation = tool({
   },
 });
 
-const TOOLS: Tool[] = [previewTarget, createAutomation];
+const id = z.number().int().positive().describe('Automation id');
+
+// The Automation a write tool acts on: visible to this request, and writable by the user.
+function writable(ctx: Context, automationId: number) {
+  const watch = visibleAutomation(ctx, automationId);
+  ctx.requireWrite(watch.repository);
+  return watch;
+}
+
+function done<T>(ctx: Context, result: Result<T>): T {
+  if (!result.ok) throw failureOf(ctx, result.error);
+  return result.value;
+}
+
+const updateAutomation = tool({
+  name: 'update_automation',
+  description:
+    'Change an Automation. An omitted field stays as it is; null clears it or restores the default. The Agent and ' +
+    'pre-check scripts cannot be changed here.',
+  input: z.strictObject({
+    id,
+    name: z.string().nullable().optional(),
+    instructions: z.string().nullable().optional(),
+    interval: z.string().nullable().optional().describe('Check interval, such as 30m or 2h'),
+    model: z.string().nullable().optional(),
+    initialReview: initialReview.nullable().optional(),
+  }),
+  run(ctx, { id: automationId, interval, ...changes }) {
+    writable(ctx, automationId);
+    const intervalMs = interval === undefined || interval === null ? interval : durationMs(interval);
+    done(ctx, ctx.core.watches.update(automationId, { ...changes, intervalMs }));
+    return { automation: automationDetail(ctx, automationId) };
+  },
+});
+
+function stateTool(name: 'pause' | 'close' | 'reopen', description: string): Tool {
+  return tool({
+    name: `${name}_automation`,
+    description,
+    input: z.strictObject({ id }),
+    run(ctx, args) {
+      writable(ctx, args.id);
+      done(ctx, ctx.core.watches[name](args.id));
+      return { automation: automationDetail(ctx, args.id) };
+    },
+  });
+}
+
+const resumeAutomation = tool({
+  name: 'resume_automation',
+  description: 'Resume a paused or Needs you Automation. runNow is only allowed from Needs you.',
+  input: z.strictObject({
+    id,
+    note: z.string().optional().describe('The decision or answer the next Run should know about'),
+    runNow: z.boolean().optional(),
+  }),
+  run(ctx, { id: automationId, note, runNow }) {
+    writable(ctx, automationId);
+    done(ctx, ctx.core.watches.resume(automationId, { note, runNow }));
+    return { automation: automationDetail(ctx, automationId) };
+  },
+});
+
+const runAutomationNow = tool({
+  name: 'run_automation_now',
+  description:
+    'Queue a Run of an active or paused Automation. If one is already queued, it is returned and the instructions ' +
+    'are added to it.',
+  input: z.strictObject({
+    id,
+    extraInstructions: z.string().optional(),
+    reviewUnresolved: z.boolean().optional().describe('Also review existing unresolved discussions'),
+  }),
+  run(ctx, { id: automationId, ...options }) {
+    writable(ctx, automationId);
+    const run = done(ctx, ctx.core.watches.runNow(automationId, options));
+    return { runId: run.id, runUri: uriOf('runs', run.id) };
+  },
+});
+
+const TOOLS: Tool[] = [
+  previewTarget,
+  createAutomation,
+  updateAutomation,
+  stateTool('pause', 'Stop checking an Automation until it is resumed.'),
+  resumeAutomation,
+  stateTool('close', 'End the follow-up of an Automation. It can be reopened.'),
+  stateTool('reopen', 'Reopen a closed Automation.'),
+  runAutomationNow,
+];
 
 export const listTools = () =>
   TOOLS.map(({ name, description, annotations, input }) => ({
