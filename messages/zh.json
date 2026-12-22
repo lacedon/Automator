@@ -63,7 +63,8 @@
     "every": "每 {interval}",
     "openExisting": "打开现有自动化 →",
     "noRunQueued": "没有运行被排队。",
-    "nothingChanged": "未做任何更改。"
+    "nothingChanged": "未做任何更改。",
+    "sourceNeedsConfirmation": "更改智能体来源需要确认：{automations} 个自动化、{assignments} 个分配和 {chats} 个打开的聊天将无法再解析。"
   },
   "NeedsYouCard": {
     "sent": "已发送 ✓",
@@ -510,7 +511,13 @@
     "saveToDb": "数据库",
     "onePerLine": "{field}（每行一项）",
     "saving": "保存中…",
-    "save": "保存配置"
+    "save": "保存配置",
+    "sourceChangeTitle": "确认更改智能体来源",
+    "agentSourceImpact": "切换智能体来源后，{automations} 个自动化、{assignments} 个分配和 {chats} 个打开的聊天所指定的智能体将无法再解析。",
+    "confirmSourceChange": "切换来源并保存",
+    "cancelSourceChange": "继续编辑",
+    "checkingImpact": "检查中…",
+    "agentSourceNoImpact": "不会影响任何自动化、分配或打开的聊天。仍要切换智能体来源吗？"
   },
   "Restart": {
     "label": "重启应用",
@@ -722,7 +729,36 @@
     "defaultSummary": "默认：{agent}",
     "templateConfigured": "已配置操作模板",
     "noTemplate": "没有操作模板",
-    "backToSettings": "← 返回设置"
+    "backToSettings": "← 返回设置",
+    "sourceDb": "数据库",
+    "sourceFile": "文件",
+    "shadowed": "已被覆盖",
+    "shadowedNote": "同名的文件智能体优先（文件优先），因此在该文件被删除或重命名之前，这个数据库智能体不会在任何地方提供。编辑和删除只作用于这个数据库智能体。",
+    "exportToFile": "导出到文件",
+    "problemsHeading": "智能体文件夹中的问题",
+    "problemsIntro": "这些文件在修复之前不会作为智能体提供。",
+    "problemInvalid": "无效文件 {path}：{reason}",
+    "problemDuplicate": "智能体名称 {name} 重复，位于：{paths}。在只剩一个文件之前，这些文件都无法选择。",
+    "interactiveNote": "对智能体的修改只影响新的交互式聊天：聊天在第一轮发送智能体指令，因此已打开的聊天保持其开始时的版本。",
+    "deleteShadowed": "删除被覆盖的数据库智能体“{name}”？智能体文件夹中的同名智能体会保留，并继续处理所有引用。",
+    "subAgentsHeading": "各提供方的子智能体",
+    "subAgentsIntro": "智能体可以作为子智能体提供给运行的提供方，由其委派任务。支持情况取决于提供方；不支持时运行仍会启动。此表为只读。",
+    "providerCol": "提供方",
+    "oneShotCol": "运行",
+    "interactiveCol": "交互式聊天",
+    "limitCol": "限制",
+    "gapsCol": "工具策略执行缺口",
+    "supported": "支持",
+    "unsupported": "不支持",
+    "noLimit": "无",
+    "limitCopilot": "Copilot 没有按进程添加智能体的方式，只有它自己的用户和仓库智能体文件夹，而 Automator 从不写入这些文件夹。",
+    "limitCodex": "Codex 没有文档记载的按进程添加智能体的方式，只有它自己的用户和仓库智能体文件夹，而 Automator 从不写入这些文件夹。",
+    "limitOpencode": "交互式聊天使用 opencode acp，它无法启动私有服务器，因此按进程的智能体文件夹不会生效。",
+    "gapClaudeCode": "被阻止工具中带参数的模式（例如 Bash(...)）按整个工具禁用来执行。子智能体是否继承 runs.denyTools 尚未验证。",
+    "gapCodex": "允许列表、禁止列表和 runs.denyTools 都无法对子智能体执行。Automator 会对每个非空部分发出警告。",
+    "gapPi": "工具列表由 Automator 自己执行。只有未知的工具名称才会产生警告。",
+    "gapCopilot": "被阻止工具中带参数的模式（例如 shell(git push)）不会被执行，而 Copilot 别名列表之外的工具名称会被静默忽略，因此 Automator 会对每个发出警告。runs.denyTools 的继承尚未验证。",
+    "gapOpencode": "runs.denyTools 可以写成子智能体的拒绝规则，但工具名称不匹配以及与用户自有规则的合并无法保证。"
   },
   "ColorScheme": {
     "title": "外观",

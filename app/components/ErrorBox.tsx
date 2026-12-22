@@ -14,8 +14,18 @@ function describe(error: SimpleError, t: T): string {
       return error.message;
     case 'MISSING_INSTRUCTIONS':
       return t('instructionsRequired');
-    case 'INVALID_INPUT':
+    case 'INVALID_INPUT': {
+      const impact =
+        error.field === 'agents.source' ? /^agentSourceImpact:(\d+),(\d+),(\d+)$/.exec(error.message) : null;
+      if (impact !== null) {
+        return t('sourceNeedsConfirmation', {
+          automations: Number(impact[1]),
+          assignments: Number(impact[2]),
+          chats: Number(impact[3]),
+        });
+      }
       return t('invalidInput', { field: error.field, message: error.message });
+    }
     case 'RESTART_FAILED':
     case 'UPGRADE_FAILED':
       return error.message;

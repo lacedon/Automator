@@ -75,6 +75,8 @@ export {
   type AgentSource,
   type RegisteredAgent,
 } from './agents/agentRegistry';
+export { agentSourceImpact, type AgentSourceImpact } from './agents/sourceImpact';
+export { SUB_AGENT_SUPPORT } from './runs/subagents/prepare';
 export { ProjectService } from './projects/projectService';
 export {
   ADMIN_ROLE,

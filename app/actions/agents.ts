@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import type { AgentAssignment, AppError } from '@core/index';
+import type { AgentAssignment, AppError, RegisteredAgent } from '@core/index';
 import { getCore } from '../lib/core';
 import { requireAdmin } from '../lib/guard';
 import { parseInput } from './parse';
@@ -12,6 +12,7 @@ const WORKFLOW_TYPES = ['mr-watch', 'jira-watch', 'free-watch', 'ticket-adhoc', 
 
 const nameSchema = z.string().trim().min(1);
 const workflowSchema = z.enum(WORKFLOW_TYPES);
+const sourceSchema = z.enum(['db', 'file']);
 
 function refresh(): void {
   revalidatePath('/', 'layout');
@@ -25,6 +26,8 @@ function unknownRepository(name: string): AppError | null {
 
 const AGENT_FIELDS = [
   'originalName',
+  // Which source holds the Agent being edited, so a shadowed DB Agent is never confused with the file Agent of its name.
+  'source',
   // The hash of the version the form loaded; a changed Agent is reported as a CONFLICT instead of overwritten.
   'expectedHash',
   'name',
@@ -38,6 +41,7 @@ export type AgentFormValues = Partial<Record<(typeof AGENT_FIELDS)[number], stri
 
 const agentSchema = z.object({
   originalName: z.string().optional(),
+  source: sourceSchema.optional(),
   expectedHash: z.string().optional(),
   name: z.string().trim().min(1, 'Name is required'),
   description: z.string().trim().default(''),
@@ -68,12 +72,13 @@ export async function saveAgent(
   const input = parseInput(agentSchema, {
     ...values,
     originalName: values.originalName || undefined,
+    source: values.source || undefined,
     expectedHash: values.expectedHash || undefined,
   });
   if (!input.ok) return { ...input, values };
   const guard = await requireAdmin();
   if (!guard.ok) return { ...guard, values };
-  const { originalName, expectedHash, ...fields } = input.value;
+  const { originalName, expectedHash, source, ...fields } = input.value;
   const agent = {
     name: fields.name,
     description: fields.description,
@@ -86,7 +91,10 @@ export async function saveAgent(
   const saved =
     originalName === undefined
       ? agents.create(agent)
-      : agents.update(originalName, agent, expectedHash === undefined ? {} : { expectedHash });
+      : agents.update(originalName, agent, {
+          ...(expectedHash === undefined ? {} : { expectedHash }),
+          ...(source === undefined ? {} : { source }),
+        });
   if (!saved.ok) return { ...saved, values };
   refresh();
   return null;
@@ -170,22 +178,43 @@ export async function saveTemplate(
   return null;
 }
 
-export async function agentDeletionImpact(name: string): Promise<ActionResult<AgentAssignment[]>> {
-  const input = parseInput(nameSchema, name);
-  if (!input.ok) return input;
-  const guard = await requireAdmin();
-  if (!guard.ok) return guard;
+const optionalSource = sourceSchema.optional();
+
+// The Agent a delete addresses: the one of `source` when given (a shadowed DB Agent shares its name with a file
+// Agent), else the Agent holding the name.
+function deletionTarget(name: string, source: 'db' | 'file' | undefined): RegisteredAgent | null {
   const agents = getCore().agents;
-  if (agents.get(input.value) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
-  return { ok: true, value: agents.assignmentReferences(input.value) };
+  if (source === undefined) return agents.get(name);
+  return agents.list().find((a) => a.source === source && a.name.toLowerCase() === name.toLowerCase()) ?? null;
 }
 
-export async function deleteAgent(name: string): Promise<ActionResult<AgentAssignment[]>> {
+export async function agentDeletionImpact(
+  name: string,
+  source?: 'db' | 'file',
+): Promise<ActionResult<AgentAssignment[]>> {
   const input = parseInput(nameSchema, name);
   if (!input.ok) return input;
+  const from = parseInput(optionalSource, source);
+  if (!from.ok) return from;
   const guard = await requireAdmin();
   if (!guard.ok) return guard;
-  const deleted = getCore().agents.delete(input.value);
+  const target = deletionTarget(input.value, from.value);
+  if (target === null) return { ok: false, error: { code: 'NOT_FOUND' } };
+  // A reference whose name another source still holds is kept, so deleting a shadowed copy changes nothing.
+  const kept = getCore()
+    .agents.list()
+    .some((a) => a.name.toLowerCase() === target.name.toLowerCase() && a.source !== target.source);
+  return { ok: true, value: kept ? [] : getCore().agents.assignmentReferences(target.name) };
+}
+
+export async function deleteAgent(name: string, source?: 'db' | 'file'): Promise<ActionResult<AgentAssignment[]>> {
+  const input = parseInput(nameSchema, name);
+  if (!input.ok) return input;
+  const from = parseInput(optionalSource, source);
+  if (!from.ok) return from;
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard;
+  const deleted = getCore().agents.delete(input.value, from.value === undefined ? {} : { source: from.value });
   if (!deleted.ok) return deleted;
   refresh();
   return deleted;

@@ -2127,3 +2127,9 @@ dialog.file-dialog::backdrop {
 .watch-form-saving {
   padding: 1rem 0;
 }
+
+/* Short status columns keep their words together instead of wrapping letter by letter. */
+.zebra-table .nowrap-col {
+  white-space: nowrap;
+  min-width: 7rem;
+}

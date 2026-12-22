@@ -6,12 +6,23 @@ import { getCore } from '../../../lib/core';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AgentPage({ params }: { params: Promise<{ name: string }> }) {
+export default async function AgentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ name: string }>;
+  searchParams: Promise<{ source?: string }>;
+}) {
   const name = decodeURIComponent((await params).name);
   const core = getCore();
   const t = await getTranslations('AgentSettings');
   // An old name still opens the renamed Agent (rename aliases).
-  const agent = core.agents.find(name);
+  // `?source=db` opens a shadowed DB Agent, whose name a file Agent holds.
+  const source = (await searchParams).source;
+  const agent =
+    source === 'db' || source === 'file'
+      ? (core.agents.list().find((a) => a.source === source && a.name.toLowerCase() === name.toLowerCase()) ?? null)
+      : core.agents.find(name);
   if (agent === null) notFound();
   const serves = core.agents.listAssignments().filter((a) => a.agent?.toLowerCase() === agent.name.toLowerCase());
   return (

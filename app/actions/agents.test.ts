@@ -147,6 +147,8 @@ test('Agent Settings shows actionable status for an invalid persisted Repository
         templates: [],
         repositories: [{ name: 'broken', status }],
         workflows: [{ type: 'mr-watch', label: 'MR Watch' }],
+        mode: 'db',
+        problems: [],
       }),
     }),
   );
@@ -283,6 +285,52 @@ test('saveAgent reports a CONFLICT when the file changed after the form loaded i
   expect(result).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
   expect(fs.readFileSync(path.join(dir, 'filey.md'), 'utf8')).toContain('Edited by hand');
   expect(await saveAgent(null, form({ originalName: 'filey', name: 'filey', instructions: 'Mine' }))).toBeNull();
+});
+
+function shadowedPair() {
+  const dir = fileCore('both', 'db');
+  makeAgent('dup', 'db body');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'dup.md'), '---\nname: dup\n---\nfile body\n');
+  return dir;
+}
+
+test('saveAgent addresses a shadowed DB Agent explicitly and never edits the file holder instead (AC32)', async () => {
+  const dir = shadowedPair();
+  const shadowed = core.agents.list().find((a) => a.name === 'dup' && a.source === 'db')!;
+  expect(
+    await saveAgent(
+      null,
+      form({ originalName: 'dup', source: 'db', name: 'dup', instructions: 'db edited', expectedHash: shadowed.hash }),
+    ),
+  ).toBeNull();
+  expect(core.agents.list().find((a) => a.name === 'dup' && a.source === 'db')?.instructions).toBe('db edited');
+  expect(fs.readFileSync(path.join(dir, 'dup.md'), 'utf8')).toContain('file body');
+
+  expect(await saveAgent(null, form({ originalName: 'dup', name: 'dup', instructions: 'file edited' }))).toBeNull();
+  expect(fs.readFileSync(path.join(dir, 'dup.md'), 'utf8')).toContain('file edited');
+  expect(core.agents.list().find((a) => a.name === 'dup' && a.source === 'db')?.instructions).toBe('db edited');
+});
+
+test('deleteAgent and agentDeletionImpact address one source and keep the other holder (AC32)', async () => {
+  const dir = shadowedPair();
+  expect(await deleteAgent('dup', 'db')).toMatchObject({ ok: true });
+  expect(
+    core.agents
+      .list()
+      .filter((a) => a.name === 'dup')
+      .map((a) => a.source),
+  ).toEqual(['file']);
+  expect(fs.existsSync(path.join(dir, 'dup.md'))).toBe(true);
+  expect(await agentDeletionImpact('dup', 'db')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+});
+
+test('the edit form submits the source of the Agent it edits', () => {
+  shadowedPair();
+  for (const agent of core.agents.list()) {
+    expect(html(createElement(AgentForm, { agent }))).toContain(`name="source" value="${agent.source}"`);
+  }
+  expect(html(createElement(AgentForm, {}))).not.toContain('name="source"');
 });
 
 const html = (node: ReturnType<typeof createElement>) =>

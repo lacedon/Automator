@@ -63,7 +63,8 @@
     "every": "every {interval}",
     "openExisting": "Open existing Automation →",
     "noRunQueued": "No Run was queued.",
-    "nothingChanged": "Nothing was changed."
+    "nothingChanged": "Nothing was changed.",
+    "sourceNeedsConfirmation": "Changing the Agent source needs confirmation: {automations, plural, one {# Automation} other {# Automations}}, {assignments, plural, one {# assignment} other {# assignments}} and {chats, plural, one {# open Chat} other {# open Chats}} would no longer resolve."
   },
   "NeedsYouCard": {
     "sent": "sent ✓",
@@ -510,7 +511,13 @@
     "saveToDb": "Database",
     "onePerLine": "{field} (one per line)",
     "saving": "Saving…",
-    "save": "Save Configuration"
+    "save": "Save Configuration",
+    "sourceChangeTitle": "Confirm the Agent source change",
+    "agentSourceImpact": "Switching the Agent source would leave {automations, plural, one {# Automation} other {# Automations}}, {assignments, plural, one {# assignment} other {# assignments}} and {chats, plural, one {# open Chat} other {# open Chats}} naming an Agent that no longer resolves.",
+    "confirmSourceChange": "Switch source and save",
+    "cancelSourceChange": "Keep editing",
+    "checkingImpact": "Checking…",
+    "agentSourceNoImpact": "No Automations, assignments or open Chats will be affected. Switch the Agent source anyway?"
   },
   "Restart": {
     "label": "Restart Application",
@@ -722,7 +729,36 @@
     "defaultSummary": "Default: {agent}",
     "templateConfigured": "Operation template configured",
     "noTemplate": "No operation template",
-    "backToSettings": "← Back to Settings"
+    "backToSettings": "← Back to Settings",
+    "sourceDb": "Database",
+    "sourceFile": "File",
+    "shadowed": "Shadowed",
+    "shadowedNote": "A file Agent of the same name takes precedence (files win), so this database Agent is not offered anywhere until that file is removed or renamed. Edit and delete act on this database Agent only.",
+    "exportToFile": "Export to file",
+    "problemsHeading": "Problems in the agents folder",
+    "problemsIntro": "These files are not offered as Agents until they are fixed.",
+    "problemInvalid": "Invalid file {path}: {reason}",
+    "problemDuplicate": "Duplicate Agent name {name} in: {paths}. None of these files is selectable until only one is left.",
+    "interactiveNote": "Edits to an Agent apply to new Interactive Chats only: a Chat sends the Agent instructions on its first turn, so open Chats keep the version they started with.",
+    "deleteShadowed": "Delete the shadowed database Agent \"{name}\"? The Agent of the same name in the agents folder stays and keeps serving every reference.",
+    "subAgentsHeading": "Sub-agents per provider",
+    "subAgentsIntro": "Agents can be offered to a Run provider as sub-agents it may delegate to. Support depends on the provider; where it is missing the Run still starts. This table is read-only.",
+    "providerCol": "Provider",
+    "oneShotCol": "Runs",
+    "interactiveCol": "Interactive Chats",
+    "limitCol": "Limitation",
+    "gapsCol": "Tool policy enforcement gaps",
+    "supported": "Supported",
+    "unsupported": "Not supported",
+    "noLimit": "None",
+    "limitCopilot": "Copilot has no per-process way to add agents, only its own user and Repository agent folders, which Automator never writes.",
+    "limitCodex": "Codex has no documented per-process way to add agents, only its own user and Repository agent folders, which Automator never writes.",
+    "limitOpencode": "Interactive Chats use opencode acp, which cannot start a private server, so a per-process agent folder is not honoured.",
+    "gapClaudeCode": "Patterns with arguments in blocked tools, such as Bash(...), are enforced as a whole-tool denial. Whether a sub-agent inherits runs.denyTools is unverified.",
+    "gapCodex": "Allow lists, deny lists and runs.denyTools cannot be enforced for sub-agents. Automator warns for each non-empty part.",
+    "gapPi": "Tool lists are enforced by Automator itself. Only unknown tool names produce a warning.",
+    "gapCopilot": "Blocked-tool patterns with arguments, such as shell(git push), are not enforced, and tool names outside the Copilot alias list are silently ignored, so Automator warns for each. Inheritance of runs.denyTools is unverified.",
+    "gapOpencode": "runs.denyTools can be written as deny rules for the sub-agent, but tool name mismatches and merging with the own rules of the user are not guaranteed."
   },
   "ColorScheme": {
     "title": "Appearance",
