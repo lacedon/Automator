@@ -5,6 +5,7 @@ import { RESOURCES, bareUri, isStatic, readResource, templateUri } from './resou
 import { callTool, listTools } from './tools';
 
 const MIME = 'application/json';
+const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
 
@@ -57,8 +58,15 @@ export function createServer(ctx: Context): McpServer {
     }
   });
   mcp.server.setRequestHandler('tools/list', () => ({ tools: listTools() }));
-  mcp.server.setRequestHandler('tools/call', (request) =>
-    callTool(ctx, request.params.name, request.params.arguments ?? {}),
-  );
+  // Not setRequestHandler('tools/call'): the SDK would answer a malformed call itself, with its raw validation message
+  // and no audit line. The fallback handler gets the request as sent.
+  // McpServer installs its own handler for the declared tools capability.
+  mcp.server.removeRequestHandler('tools/call');
+  mcp.server.fallbackRequestHandler = async ({ method, params }) => {
+    if (method !== 'tools/call') throw new ProtocolError(METHOD_NOT_FOUND, 'Method not found');
+    const name = params?.name;
+    if (typeof name !== 'string') throw new ProtocolError(INVALID_PARAMS, 'A tool name is required');
+    return callTool(ctx, name, params?.arguments === undefined ? {} : params.arguments);
+  };
   return mcp;
 }

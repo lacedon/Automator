@@ -217,6 +217,9 @@ export const listTools = () =>
   }));
 
 function parse(schema: z.ZodType, args: unknown): unknown {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    throw invalidInput('arguments', 'arguments must be an object');
+  }
   const parsed = schema.safeParse(args);
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0]!;
