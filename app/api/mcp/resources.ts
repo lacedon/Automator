@@ -4,6 +4,7 @@ import type { Context } from './context';
 import { invalidInput, notFound } from './errors';
 import { paginate } from './paging';
 import { hidePaths } from './paths';
+import { runDetail, runList, transcriptPage } from './runs';
 import { SCHEME, uriOf } from './uri';
 
 type Query = Partial<Record<string, string>>;
@@ -158,6 +159,27 @@ export const RESOURCES: ResourceDefinition[] = [
     query: ['cursor'],
     description: 'Automations waiting for a human decision, with the reason.',
     read: (ctx, _vars, query) => needsYouList(ctx, query.cursor),
+  },
+  {
+    name: 'automation-runs',
+    path: ['automations', ':id', 'runs'],
+    query: ['cursor'],
+    description: 'Runs of one Automation, newest first.',
+    read: (ctx, vars, query) => runList(ctx, idOf(vars.id!), query.cursor),
+  },
+  {
+    name: 'run',
+    path: ['runs', ':id'],
+    query: [],
+    description: 'Outcome, summary, error and branch of one Run.',
+    read: (ctx, vars) => runDetail(ctx, idOf(vars.id!)),
+  },
+  {
+    name: 'run-transcript',
+    path: ['runs', ':id', 'transcript'],
+    query: ['cursor'],
+    description: 'The transcript of a Run, 20,000 characters per page. Read the same cursor again for newer text.',
+    read: (ctx, vars, query) => transcriptPage(ctx, idOf(vars.id!), query.cursor),
   },
 ];
 

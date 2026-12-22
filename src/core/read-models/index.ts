@@ -1,4 +1,5 @@
-import type { ProjectScope, Watch } from '../domain/types';
+import { toRun } from '../db/rows';
+import type { ProjectScope, Run, Watch } from '../domain/types';
 import { scopeFilter } from './scope';
 import { adhocView, type AdhocRow } from './adhoc';
 import type { ReadDeps } from './deps';
@@ -29,6 +30,9 @@ export interface ReadModels {
   homeView(scope?: ProjectScope): HomeView;
   watchList(f: WatchFilter): WatchListView;
   watchDetail(id: number): WatchDetailView | null;
+  run(id: number): Run | null;
+  // Newest first, queued ones included; `before` is a Run id to continue from.
+  automationRuns(watchId: number, page: { before: number | null; limit: number }): Run[];
   queueView(scope?: ProjectScope): { running: RunningCard[]; waiting: QueueRow[] };
   runList(f: RunFilter): RunRow[];
   runDetail(id: number): Promise<RunDetailView | null>;
@@ -43,6 +47,15 @@ export function createReadModels(deps: ReadDeps): ReadModels {
     homeView: (scope) => homeView(deps, scope),
     watchList: (f) => watchList(deps, f),
     watchDetail: (id) => watchDetail(deps, id),
+    run: (id) => {
+      const row = deps.db.prepare('SELECT * FROM runs WHERE id = ?').get(id);
+      return row === undefined ? null : toRun(row);
+    },
+    automationRuns: (watchId, { before, limit }) =>
+      deps.db
+        .prepare('SELECT * FROM runs WHERE watch_id = ? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?')
+        .all(watchId, before, before, limit)
+        .map(toRun),
     queueView: (scope) => queueView(deps, scope),
     runList: (f) => runList(deps, f),
     runDetail: (id) => runDetail(deps, id),
