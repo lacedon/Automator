@@ -1,6 +1,7 @@
 import { ProtocolError } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { AppError } from '@core/index';
+import { parseDuration, parseTarget, type AppError } from '@core/index';
+import { automationDetail } from './automations';
 import type { Context } from './context';
 import { McpFailure, invalidInput, notFound, toFailure } from './errors';
 import { hidePaths } from './paths';
@@ -63,7 +64,57 @@ const previewTarget = tool({
   },
 });
 
-const TOOLS: Tool[] = [previewTarget];
+// "30m" -> milliseconds.
+function durationMs(value: string): number {
+  try {
+    const ms = parseDuration(value.trim());
+    if (ms > 0) return ms;
+  } catch {
+    // reported below
+  }
+  throw invalidInput('interval', `interval: use a duration like 15m or 2h, got "${value}"`);
+}
+
+const initialReview = z.enum(['baseline-only', 'unresolved']);
+
+const createAutomation = tool({
+  name: 'create_automation',
+  description:
+    'Create an Automation that follows up on a merge request, pull request, Jira ticket or other URL. Read ' +
+    'automator://repositories/{name} first for the allowed models and default Agents.',
+  input: z.strictObject({
+    target: z.string().describe('Merge or pull request URL, Jira key or URL, or any other http(s) URL'),
+    repository: z.string().describe('Repository name from automator://repositories'),
+    instructions: z.string().optional().describe('Required for a target that is not a merge request or Jira ticket'),
+    name: z.string().optional(),
+    interval: z.string().optional().describe('Check interval, such as 30m or 2h'),
+    model: z.string().optional(),
+    agentId: z.number().int().positive().optional(),
+    initialReview: initialReview.optional().describe('How comments that already exist are handled'),
+  }),
+  run(ctx, { interval, ...input }) {
+    const { core } = ctx;
+    const repository = ctx.repository(input.repository);
+    ctx.requireWrite(repository.name);
+    const intervalMs = interval === undefined ? undefined : durationMs(interval);
+    const target = parseTarget(input.target, core.config, repository);
+    if (target.ok && target.value.kind === 'jira' && !core.configs.forRepository(repository.name).jira.enabled) {
+      throw failureOf(ctx, { code: 'JIRA_DISABLED' });
+    }
+    // One transaction: an Automation without an owner would be given to the administrator.
+    const id = core.db
+      .transaction(() => {
+        const result = core.watches.create({ ...input, repository: repository.name, intervalMs });
+        if (!result.ok) throw failureOf(ctx, result.error);
+        core.access.setOwner('watches', result.value.id, ctx.userId);
+        return result.value.id;
+      })
+      .immediate();
+    return { automation: automationDetail(ctx, id) };
+  },
+});
+
+const TOOLS: Tool[] = [previewTarget, createAutomation];
 
 export const listTools = () =>
   TOOLS.map(({ name, description, annotations, input }) => ({

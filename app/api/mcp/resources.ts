@@ -3,11 +3,7 @@ import type { Context } from './context';
 import { invalidInput, notFound } from './errors';
 import { paginate } from './paging';
 import { hidePaths } from './paths';
-
-const SCHEME = 'automator://';
-
-export const uriOf = (...segments: (string | number)[]): string =>
-  SCHEME + segments.map((segment) => encodeURIComponent(segment)).join('/');
+import { SCHEME, uriOf } from './uri';
 
 type Query = Partial<Record<string, string>>;
 
