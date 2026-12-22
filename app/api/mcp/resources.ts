@@ -76,7 +76,8 @@ function repositoryDetail(ctx: Context, name: string) {
 
 // The connections the visible Repositories use: names and hosts only.
 function connections(ctx: Context) {
-  const hostOf = (value: string) => URL.parse(value)?.host ?? value;
+  // A host may be configured without a scheme, and "name:8443" alone parses as a URL with the scheme "name".
+  const hostOf = (value: string) => URL.parse(value.includes('://') ? value : `https://${value}`)?.host ?? value;
   const found = new Map<string, { type: 'github' | 'gitlab' | 'jira'; name: string; host: string }>();
   for (const repository of ctx.repositories()) {
     const config = ctx.core.configs.forRepository(repository.name);

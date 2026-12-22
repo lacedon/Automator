@@ -144,6 +144,19 @@ describe('connections and Agents', () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  test('a host written with a port and no scheme is shown as written', async () => {
+    await h.close();
+    h = setup({ config: { gitlab: { bare: { host: 'git.example.com:8443', tokenEnv: 'T' } } } });
+    const { folder } = h.core.repositories.get('pages')!;
+    unwrap(
+      h.core.repositories.create({ name: 'ported', folder, gitlab: 'bare', github: null, jira: null, validate: [] }),
+    );
+
+    const { items } = await read(await h.connect(), 'automator://connections');
+
+    expect(items).toContainEqual({ type: 'gitlab', name: 'bare', host: 'git.example.com:8443' });
+  });
+
   test('connections page at 10', async () => {
     const connections = Object.fromEntries(
       Array.from({ length: 10 }, (_, i) => [`extra-${i}`, { host: `https://git${i}.example.com`, tokenEnv: 'T' }]),
@@ -193,7 +206,13 @@ test('the server lists and describes its resources', async () => {
       'automator://connections{?cursor}',
     ]),
   );
-  expect(client.getInstructions()).toContain('percent-encoded');
+  const instructions = client.getInstructions()!;
+  expect(instructions).toContain('percent-encoded');
+  const uris = [
+    ...(await client.listResources()).resources.map((r) => r.uri),
+    ...(await client.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate),
+  ];
+  for (const uri of uris) expect(instructions).toContain(uri);
 });
 
 describe('preview_target', () => {

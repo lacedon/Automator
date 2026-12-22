@@ -14,6 +14,8 @@ const INSTRUCTIONS = [
   'Before creating an Automation, read automator://repositories, then automator://repositories/{name}.',
   'Lists return 10 items and a nextCursor: pass it back as ?cursor=, keeping the other query parameters.',
   'automator://automations also takes ?state= and ?repository=. Names in URIs are percent-encoded.',
+  'Resources:',
+  ...RESOURCES.map((resource) => `- ${templateUri(resource)}: ${resource.description}`),
 ].join('\n');
 
 function protocolError(uri: string, failure: McpFailure): ProtocolError {
