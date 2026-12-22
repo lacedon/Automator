@@ -22,6 +22,8 @@ import {
   type SessionHandle,
   type SessionStartOptions,
 } from './drivers/sessionDriver';
+import { chatSubAgentsDir } from '../runs/subagents/sweep';
+import { recordSubAgentReport, type SubAgentSource } from '../runs/subagents/specs';
 
 export interface ChatSessionManagerDeps {
   db: Database;
@@ -52,8 +54,14 @@ export const CLOSE_RETRY_MS = 30_000;
 // The turn as the executor supervises it: a process-like handle whose `exited` resolves when the turn settles.
 export type TurnHandle = RunningProcess & { lastMessage(): string | null };
 // `signal` aborts a turn that is still starting (copying the Repository, spawning, handshaking).
-export type TurnStart = Omit<SessionStartOptions, 'cwd' | 'providerSessionId' | 'logPath' | 'sessionDir'> & {
+export type TurnStart = Omit<
+  SessionStartOptions,
+  'cwd' | 'providerSessionId' | 'logPath' | 'sessionDir' | 'subAgents'
+> & {
   signal?: AbortSignal;
+  // The Agents to expose to the session process. The manager gives every process (first start, resume after an idle
+  // stop or a crash) its own materialization directory; a live process keeps what it started with.
+  subAgentSource?: SubAgentSource;
 };
 
 type Turn = {
@@ -156,7 +164,7 @@ export class ChatSessionManager {
       const row = this.row(id) ?? session;
       const copy = await this.ensureCopy(row, signal);
       if ('error' in copy) return failure(copy.error);
-      const live = await this.ensureLive(row, copy.path, start, signal);
+      const live = await this.ensureLive(row, copy.path, start, signal, run);
       if ('error' in live) return failure(live.error);
       if (signal?.aborted === true) return failure(ABORTED);
       return await this.beginTurn(live.live, run, prompt);
@@ -276,6 +284,7 @@ export class ChatSessionManager {
     cwd: string,
     start: Omit<TurnStart, 'signal'>,
     signal: AbortSignal | undefined,
+    run: Run,
   ): Promise<{ live: Live } | { error: RunError }> {
     const existing = this.live.get(row.id);
     if (existing !== undefined && !existing.exited && existing.stopping === null) return { live: existing };
@@ -305,8 +314,18 @@ export class ChatSessionManager {
     let handle: SessionHandle;
     try {
       fs.mkdirSync(path.dirname(this.deps.dataDir.chatSessionLogPath(row.id)), { recursive: true });
+      const { subAgentSource, ...driverStart } = start;
       handle = driver.start({
-        ...start,
+        ...driverStart,
+        ...(subAgentSource === undefined
+          ? {}
+          : {
+              subAgents: {
+                ...subAgentSource,
+                dir: chatSubAgentsDir(this.deps.dataDir.root, row.id),
+                onPrepared: (report) => recordSubAgentReport(this.deps.db, run.id, report),
+              },
+            }),
         cwd,
         logPath: this.deps.dataDir.chatSessionLogPath(row.id),
         sessionDir: this.deps.dataDir.chatPiSessionsDir(),

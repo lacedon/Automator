@@ -129,7 +129,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(oldRunId))).toMatchObject({
       id: oldRunId,
       provider: 'copilot',
@@ -184,7 +184,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     expect(db.prepare('SELECT chat_session_id FROM runs WHERE id = ?').get(runId)).toEqual({ chat_session_id: null });
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(runId)).chatSessionId).toBeNull();
     expect(db.pragma('foreign_key_check')).toEqual([]);
@@ -209,7 +209,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of [
       'mcp_nonce',
@@ -262,7 +262,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of ['timer_fire_at', 'timer_message', 'timer_created_at']) {
       expect(row).toHaveProperty(column, null);
@@ -312,7 +312,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     expect(db.prepare('SELECT id, owner_user_id, chat_session_id, parent_run_id FROM runs ORDER BY id').all()).toEqual(
       before,
     );
@@ -423,12 +423,19 @@ describe('db', () => {
     ).toBe('SQLITE_CONSTRAINT_CHECK');
   });
 
+  test('migration 35 adds the nullable runs.sub_agents_json column', () => {
+    const db = setup();
+    expect(db.pragma('table_info(runs)')).toContainEqual(
+      expect.objectContaining({ name: 'sub_agents_json', notnull: 0 }),
+    );
+  });
+
   test('migrate is idempotent and sets user_version 23', () => {
     const db = setup();
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     migrate(db);
     migrate(db);
-    expect(db.pragma('user_version', { simple: true })).toBe(34);
+    expect(db.pragma('user_version', { simple: true })).toBe(35);
     expect(db.pragma('table_info(repositories)')).toEqual([
       expect.objectContaining({ name: 'name' }),
       expect.objectContaining({ name: 'folder' }),

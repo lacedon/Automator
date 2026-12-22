@@ -929,4 +929,10 @@ ALTER TABLE runs ADD COLUMN agent_source TEXT CHECK (agent_source IN ('db', 'fil
 ALTER TABLE runs ADD COLUMN agent_hash TEXT;
 `,
   },
+  {
+    version: 35,
+    // What the sub-agent materializer reported for a Run (exposed, withheld, warnings, notes), as JSON.
+    sql: `ALTER TABLE runs ADD COLUMN sub_agents_json TEXT;
+`,
+  },
 ];

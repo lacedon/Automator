@@ -416,6 +416,7 @@ export class AgentRegistry {
       const cleared = this.deps.db
         .transaction(() => {
           const kept = this.dbHolds(target.file.name);
+          if (!kept) this.service.dropAliasesTo(target.file.name);
           const assignments = kept ? [] : this.service.clearAssignments(target.file.name);
           // The file goes last: if it cannot be removed the transaction rolls the assignments back.
           deleteAgentFile(target.file, { ...this.folderOptions, dir: snap.config.dir });

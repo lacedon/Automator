@@ -126,12 +126,15 @@ describe('recoverInterruptedRuns', () => {
     const runId = insertRunning(s.db, null, s.clock.now());
     const runSub = path.join(s.dataDir.ensureRunDir(runId), 'subagents');
     fs.mkdirSync(runSub);
+    fs.writeFileSync(path.join(runSub, 'agents.json'), '{}');
+    fs.writeFileSync(path.join(s.dataDir.runDir(runId), 'prompt.md'), 'keep');
     const chatSub = path.join(s.dataDir.root, 'chat-subagents', '3-abc');
     fs.mkdirSync(chatSub, { recursive: true });
 
     await recoverInterruptedRuns(s.deps);
 
     expect(fs.existsSync(runSub)).toBe(false);
+    expect(fs.existsSync(path.join(s.dataDir.runDir(runId), 'prompt.md'))).toBe(true);
     expect(fs.existsSync(chatSub)).toBe(false);
   });
 

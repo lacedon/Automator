@@ -1209,6 +1209,50 @@ function interactive(
   return { ...s, calls, turns, sessionId: session.id, turnRun };
 }
 
+describe('sub-agent wiring (AC39-AC43)', () => {
+  test('a one-shot Run hands over every other selectable agent of both sources, with the Run agent policy', async () => {
+    const s = setup({ agents: { source: 'both' } });
+    fs.mkdirSync(s.agentsConfig.dir, { recursive: true });
+    fs.writeFileSync(path.join(s.agentsConfig.dir, 'filey.md'), '---\nname: filey\n---\nFILE\n');
+    createAgent(s.agents, { name: 'Dbby', instructions: 'DB', description: 'A DB agent' });
+    createAgent(s.agents, { name: 'Owner', instructions: 'OWN', allowAllTools: false, allowedTools: ['Read'] });
+    const run = claim(s.db, s.clock.now(), null, { adhocPrompt: 'go' });
+    s.db.prepare("UPDATE runs SET agent = 'Owner' WHERE id = ?").run(run.id);
+    await s.executor.execute(runOf(s.db, run.id));
+    const launch = s.starts[0]!.subAgents!;
+    expect(launch.agents.map((a) => a.name)).toContain('filey');
+    expect(launch.agents.map((a) => a.name)).toContain('Dbby');
+    expect(launch.agents.map((a) => a.name)).not.toContain('Owner');
+    expect(launch.agents.find((a) => a.name === 'filey')!.description).toBe('Automator agent filey');
+    expect(launch.agents.find((a) => a.name === 'Dbby')!.description).toBe('A DB agent');
+    expect(launch.runAgent).toMatchObject({ name: 'Owner', allowAllTools: false, allowedTools: ['Read'] });
+    expect(launch.dir).toBe(path.join(s.dataDir.root, 'runs', String(run.id), 'subagents'));
+  });
+
+  test('without other agents nothing is passed', async () => {
+    const s = setup();
+    s.db.prepare('DELETE FROM agent_assignments').run();
+    const only = s.agents.list();
+    for (const a of only.slice(1)) s.agents.delete(a.name);
+    s.db.prepare("UPDATE agents SET instructions = 'x'").run();
+    const run = claim(s.db, s.clock.now(), null, { adhocPrompt: 'go' });
+    s.db.prepare('UPDATE runs SET agent = ? WHERE id = ?').run(only[0]!.name, run.id);
+    await s.executor.execute(runOf(s.db, run.id));
+    expect(s.starts[0]!.subAgents).toBeUndefined();
+  });
+
+  test('an Interactive Chat turn hands the sources over, not a directory (the session manager owns it)', async () => {
+    const s = interactive();
+    createAgent(s.agents, { name: 'Helper', instructions: 'HELP' });
+    await s.executor.execute(s.turnRun('go'));
+    const source = s.calls[0]!.start.subAgentSource!;
+    expect(source.agents.map((a) => a.name)).toContain('Helper');
+    expect(source.runAgent).not.toBeNull();
+    expect(source.agents.map((a) => a.name)).not.toContain(source.runAgent!.name);
+    expect((s.calls[0]!.start as Record<string, unknown>).subAgents).toBeUndefined();
+  });
+});
+
 describe('Interactive turns', () => {
   test('an interactive turn finishes done with the last agent message as summary and without copilot-result.json', async () => {
     const s = interactive();

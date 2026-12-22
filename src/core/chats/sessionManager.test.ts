@@ -1277,3 +1277,50 @@ describe('ChatSessionManager', () => {
     });
   });
 });
+
+describe('sub-agents of a session process (AC43)', () => {
+  const source = {
+    agents: [
+      { name: 'helper', description: 'h', instructions: 'i', allowAllTools: true, allowedTools: [], blockedTools: [] },
+    ],
+    runAgent: null,
+  };
+  const report = { provider: 'pi' as const, warnings: ['w'], notes: [], exposed: ['helper'], withheld: [] };
+
+  test('every process gets its own directory under the Data Dir, the report is stored on the Run, no source leaks to the driver', async () => {
+    const s = setup();
+    const { session, run } = s.newChat();
+    const first = await s.manager.startTurn(run, s.sessions.get(session.id)!, 'one', {
+      ...s.startOptions,
+      subAgentSource: source,
+    });
+    await first.exited;
+    const options = s.fake.handles[0]!.options;
+    expect(options.subAgents?.dir.startsWith(path.join(s.dataDir.root, 'chat-subagents', `${session.id}-`))).toBe(true);
+    expect(options.subAgents?.agents).toEqual(source.agents);
+    expect((options as Record<string, unknown>).subAgentSource).toBeUndefined();
+    options.subAgents!.onPrepared!(report);
+    expect(toRun(s.db.prepare('SELECT * FROM runs WHERE id = ?').get(run.id)).subAgents).toEqual(report);
+
+    // A later turn of the same live process does not prepare again; a restarted process gets a fresh directory.
+    await s.manager.stopAll();
+    const next = s.newRun(s.sessions.get(session.id)!);
+    const second = await s.manager.startTurn(next, s.sessions.get(session.id)!, 'two', {
+      ...s.startOptions,
+      subAgentSource: source,
+    });
+    await second.exited;
+    expect(s.fake.handles).toHaveLength(2);
+    expect(s.fake.handles[1]!.options.subAgents?.dir).not.toBe(options.subAgents?.dir);
+    expect(s.fake.handles[1]!.options.providerSessionId).toBeDefined();
+  });
+
+  test('without a source nothing changes', async () => {
+    const s = setup();
+    const { session, run } = s.newChat();
+    await (
+      await s.turn(run, session, 'one')
+    ).exited;
+    expect(s.fake.handles[0]!.options.subAgents).toBeUndefined();
+  });
+});

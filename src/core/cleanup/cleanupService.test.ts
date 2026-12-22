@@ -74,6 +74,19 @@ describe('CleanupService', () => {
     expect(fs.existsSync(dataDir.runDir(runId))).toBe(false);
   });
 
+  test('removes a leftover sub-agent materialization together with the Run directory, and keeps it for kept Runs', () => {
+    const { db, clock, dataDir, service } = setup();
+    const old = insertRun(db, dataDir, watchWithState(db, 'closed', clock.now() - 30 * DAY));
+    const fresh = insertRun(db, dataDir, watchWithState(db, 'closed', clock.now() - 1 * DAY));
+    for (const id of [old, fresh]) {
+      fs.mkdirSync(path.join(dataDir.runDir(id), 'subagents'), { recursive: true });
+      fs.writeFileSync(path.join(dataDir.runDir(id), 'subagents', 'agents.json'), '{}');
+    }
+    service.run();
+    expect(fs.existsSync(dataDir.runDir(old))).toBe(false);
+    expect(fs.existsSync(path.join(dataDir.runDir(fresh), 'subagents', 'agents.json'))).toBe(true);
+  });
+
   test('keeps closed 29 days', () => {
     const { db, clock, dataDir, service } = setup();
     const runId = insertRun(db, dataDir, watchWithState(db, 'closed', clock.now() - 29 * DAY));

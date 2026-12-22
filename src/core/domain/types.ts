@@ -93,6 +93,15 @@ export interface ChatSession {
   timer: PendingTimer | null;
 }
 
+// Outcome of exposing the other Agents to a Run's provider as sub-agents (see runs/subagents).
+export type RunSubAgents = {
+  provider: ProviderName;
+  warnings: string[];
+  notes: string[];
+  exposed: string[];
+  withheld: { name: string; reason: string }[];
+};
+
 export interface Run {
   id: number;
   watchId: number | null;
@@ -119,6 +128,8 @@ export interface Run {
   resolvedAgent: string | null;
   agentSource: 'db' | 'file' | null;
   agentHash: string | null;
+  // What the sub-agent materializer reported for this Run; null when no sub-agents were prepared.
+  subAgents: RunSubAgents | null;
   queuedAt: number;
   startedAt: number | null;
   endedAt: number | null;

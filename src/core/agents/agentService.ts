@@ -275,9 +275,28 @@ export class AgentService {
         const agent = this.getAgent(name);
         if (agent === null) return null;
         this.db.prepare('DELETE FROM agents WHERE id = ?').run(agent.id);
-        return this.options.heldElsewhere?.(agent.name) === true ? [] : this.clearAssignments(agent.name);
+        if (this.options.heldElsewhere?.(agent.name) === true) return [];
+        this.dropAliasesTo(agent.name);
+        return this.clearAssignments(agent.name);
       })
       .immediate();
+  }
+
+  // The Agent called `name` is gone for good: removes the aliases that lead to it (and, through renamed-again chains,
+  // to the names whose Agent is gone too), so the backward self-healing of `followRenames` can never resolve the
+  // name of a deleted Agent to an unrelated Agent created later. Aliases of an old name that a live Agent holds are
+  // kept going no further. Run inside the caller's transaction.
+  dropAliasesTo(name: string): void {
+    const seen = new Set([name.toLowerCase()]);
+    const queue = [name];
+    const drop = this.db.prepare('DELETE FROM agent_renames WHERE new_name = ? RETURNING old_name').pluck();
+    for (let current = queue.shift(); current !== undefined; current = queue.shift()) {
+      for (const old of drop.all(current) as string[]) {
+        if (seen.has(old.toLowerCase())) continue;
+        seen.add(old.toLowerCase());
+        if (this.getAgent(old) === null && this.options.heldElsewhere?.(old) !== true) queue.push(old);
+      }
+    }
   }
 
   // Clears the assignments naming `name` (the Agent is gone) and returns them. Run inside the caller's transaction.

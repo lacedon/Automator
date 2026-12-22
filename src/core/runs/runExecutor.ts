@@ -38,6 +38,8 @@ import type { ProviderExit, ProviderLaunchers, RunningProcess } from './provider
 import { applyOutcome, type RunFinal } from './outcomeApplier';
 import type { AgentRegistry } from '../agents/agentRegistry';
 import { buildAdhocPrompt, buildInteractivePrompt, buildWatchPrompt } from './promptBuilder';
+import { runSubAgentsDir } from './subagents/sweep';
+import { recordSubAgentReport, subAgentSourceFor } from './subagents/specs';
 import { closeWatch } from '../watches/needsYou';
 import type { RepositoryService } from '../repositories/repositoryService';
 
@@ -98,7 +100,7 @@ export interface RunExecutorDeps {
   // Recovery uses it to turn an unpicked in-turn answer into an `answer` turn.
   queue: QueueService;
   prechecks: Prechecks;
-  agents: Pick<AgentRegistry, 'resolve'>;
+  agents: Pick<AgentRegistry, 'resolve' | 'selectable'>;
   currentBranch?(cwd: string): Promise<string | null>;
   // Recovery only: whether `pid` still is one of our provider session processes (a pid can be reused by an unrelated
   // process after a reboot). `names` are the executable names to expect.
@@ -411,6 +413,7 @@ export class RunExecutor {
     if (run.chatSessionId !== null && chatRow === undefined) {
       return failure('INTERNAL_ERROR', `Chat session #${run.chatSessionId} not found`);
     }
+    const subAgentSource = subAgentSourceFor(this.deps.agents, agent);
     const toolPolicy = interactiveToolPolicy(agent, config);
     if (chatRow !== undefined) {
       const policyError = interactivePolicyError(run, toolPolicy);
@@ -511,6 +514,7 @@ export class RunExecutor {
         model: run.model,
         env: { ...process.env, ...this.deps.credentialEnv?.(run) },
         tools: toolPolicy,
+        ...(subAgentSource === undefined ? {} : { subAgentSource }),
         ...(this.deps.secretsFor === undefined ? {} : { scope: { config, secrets: this.deps.secretsFor(config) } }),
       });
     }
@@ -557,6 +561,15 @@ export class RunExecutor {
           logPath: dataDir.cliLogPath(run.id),
           sessionId,
           env: { ...process.env, ...this.deps.credentialEnv?.(run) },
+          ...(subAgentSource === undefined
+            ? {}
+            : {
+                subAgents: {
+                  ...subAgentSource,
+                  dir: runSubAgentsDir(dataDir.root, run.id),
+                  onPrepared: (report) => recordSubAgentReport(db, run.id, report),
+                },
+              }),
           ...(this.deps.secretsFor === undefined ? {} : { scope: { config, secrets: this.deps.secretsFor(config) } }),
           ...(agent === null
             ? {}

@@ -106,6 +106,7 @@ function run(partial: Partial<Run> = {}): Run {
     resolvedAgent: null,
     agentSource: null,
     agentHash: null,
+    subAgents: null,
     queuedAt: 0,
     startedAt: 0,
     endedAt: null,
