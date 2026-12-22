@@ -35,3 +35,14 @@ test.each([
 ])('leaves %j alone', (text) => {
   expect(hidePaths(core, text)).toBe(text);
 });
+
+// A root whose last folder has a space is only hidden whole if it is known.
+test.each(['/srv/app/My Folder', '/var/my data', '/etc/my config'])('hides the known root %j whole', (root) => {
+  const spaced = {
+    repositories: { list: () => [{ folder: '/srv/app/My Folder' }] },
+    dataDir: { root: '/var/my data' },
+    config: { configDir: '/etc/my config' },
+  } as unknown as Core;
+
+  expect(hidePaths(spaced, `cannot open ${root}`)).toBe('cannot open <path>');
+});

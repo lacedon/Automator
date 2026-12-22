@@ -96,6 +96,18 @@ describe('a Repository', () => {
     expect(repository.defaultAgents).toEqual({ mr: global, jira: global, free: local });
   });
 
+  test('names no default Agent when its own assignment was emptied', async () => {
+    const agent = (name: string) => h.core.agents.createAgent({ name, instructions: 'x' }).id;
+    const local = agent('Local');
+    h.core.agents.assign(null, 'free-watch', agent('Global'));
+    h.core.agents.assign('pages', 'free-watch', local);
+    h.core.agents.deleteAgent(local);
+
+    const repository = await read(await h.connect(alice), 'automator://repositories/pages');
+
+    expect(repository.defaultAgents.free).toBeNull();
+  });
+
   test('is read by its encoded name, ignoring case', async () => {
     h.addRepository('a b,c/d');
     const client = await h.connect(gina);

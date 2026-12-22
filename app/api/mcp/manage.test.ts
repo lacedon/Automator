@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { call, setup, unwrap, type Actor, type Harness } from './testing';
 
@@ -200,4 +201,34 @@ test('an interval over 365 days is refused and leaves the lists readable', async
     expect(result.body.error).toMatchObject({ code: 'INVALID_INPUT', field: 'interval' });
   }
   expect(h.core.watches.list()).toHaveLength(1);
+});
+
+test.each([
+  ['pause_automation', {}],
+  ['resume_automation', {}],
+  ['close_automation', {}],
+  ['reopen_automation', {}],
+  ['run_automation_now', {}],
+])('%s rejects an unknown field and changes nothing', async (name, args) => {
+  // A state the tool would otherwise act from.
+  if (name === 'resume_automation') unwrap(h.core.watches.pause(id));
+  if (name === 'reopen_automation') unwrap(h.core.watches.close(id));
+  const before = h.core.watches.get(id);
+
+  const result = await call(await h.connect(alice), name, { id, ...args, precheckScript: 'echo no' });
+
+  expect(result.body.error).toMatchObject({ code: 'INVALID_INPUT', field: 'precheckScript' });
+  expect(h.core.watches.get(id)).toEqual(before);
+  expect(h.core.read.watchDetail(id)!.runs).toEqual([]);
+});
+
+test('an error about a missing Repository folder does not show the folder', async () => {
+  const { folder } = h.core.repositories.get('pages')!;
+  fs.rmSync(folder, { recursive: true });
+
+  const result = await call(await h.connect(alice), 'run_automation_now', { id });
+
+  expect(result.body.error).toMatchObject({ code: 'INVALID_INPUT' });
+  expect(result.body.error.message).toContain('<path>');
+  expect(result.body.error.message).not.toContain(folder);
 });

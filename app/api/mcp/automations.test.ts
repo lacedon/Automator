@@ -143,6 +143,33 @@ describe('paging while states change', () => {
 });
 
 describe('one Automation', () => {
+  test('shows its newest Run as the last Run', async () => {
+    const id = add(1);
+    const queue = () =>
+      h.core.queue.enqueueWatch({
+        watchId: id,
+        repository: 'pages',
+        trigger: 'schedule',
+        reason: 'due',
+        model: 'claude-sonnet-4.5',
+      }).id;
+    const first = queue();
+    h.core.db.prepare("UPDATE runs SET status = 'finished' WHERE id = ?").run(first);
+    const second = queue();
+    h.core.db.prepare("UPDATE runs SET status = 'finished' WHERE id = ?").run(second);
+
+    expect((await read(await h.connect(alice), `automator://automations/${id}`)).lastRun.id).toBe(second);
+  });
+
+  test('shows the interval its Project sets, in the list and alone', async () => {
+    const id = add(1);
+    unwrap(h.core.configs.setValues(h.alpha, { 'schedule/intervals/default': '45m' }));
+    const client = await h.connect(alice);
+
+    expect((await read(client, 'automator://automations')).items[0].interval).toBe('45m');
+    expect((await read(client, `automator://automations/${id}`)).interval).toBe('45m');
+  });
+
   test.each(['automator://automations/999', 'automator://automations/x', 'HIDDEN'])('%s is not found', async (uri) => {
     const hidden = add(1, 'api');
 
@@ -186,6 +213,14 @@ describe('needs-you', () => {
       ],
       nextCursor: null,
     });
+  });
+
+  test('hides server paths in the reason', async () => {
+    needsYou(add(1), `Failed in ${h.core.repositories.get('pages')!.folder}/x.sh`);
+
+    const [item] = (await read(await h.connect(alice), 'automator://needs-you')).items;
+
+    expect(item.reason).toBe('Failed in <path>');
   });
 
   test('links the Run that asked', async () => {
