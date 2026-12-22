@@ -1,3 +1,4 @@
+import { formatDuration, type WorkflowType } from '@core/index';
 import type { Context } from './context';
 import { invalidInput, notFound } from './errors';
 import { paginate } from './paging';
@@ -43,6 +44,56 @@ function repositoryItem(ctx: Context, repository: ReturnType<Context['repositori
   };
 }
 
+// What a new Automation can be configured with in this Repository, under its Project's effective settings.
+function repositoryDetail(ctx: Context, name: string) {
+  const { core } = ctx;
+  const repository = ctx.repository(name);
+  const settings = core.read.formOptions().byRepository[repository.name]!;
+  const assignments = core.agents.listAssignments();
+  // The Repository's own assignment wins over the installation-wide one, even when it assigns no Agent.
+  const defaultAgent = (workflowType: WorkflowType) => {
+    const of = (scope: string | null) =>
+      assignments.find((a) => a.repository === scope && a.workflowType === workflowType);
+    return (of(repository.name) ?? of(null))?.agentId ?? null;
+  };
+  return {
+    ...repositoryItem(ctx, repository),
+    provider: settings.provider,
+    models: settings.models,
+    defaultModel: settings.defaultModel,
+    intervals: {
+      mr: formatDuration(settings.intervals.mr),
+      default: formatDuration(settings.intervals.default),
+    },
+    initialReview: settings.initialReview,
+    jiraEnabled: settings.jiraEnabled,
+    skills: settings.skills.map((skill) => skill.name),
+    defaultAgents: {
+      mr: defaultAgent('mr-watch'),
+      jira: defaultAgent('jira-watch'),
+      free: defaultAgent('free-watch'),
+    },
+  };
+}
+
+// The connections the visible Repositories use: names and hosts only.
+function connections(ctx: Context) {
+  const hostOf = (value: string) => URL.parse(value)?.host ?? value;
+  const found = new Map<string, { type: 'github' | 'gitlab' | 'jira'; name: string; host: string }>();
+  for (const repository of ctx.repositories()) {
+    const config = ctx.core.configs.forRepository(repository.name);
+    const used = [
+      ['gitlab', repository.gitlab, repository.gitlab && config.gitlab[repository.gitlab]?.host],
+      ['github', repository.github, repository.github && config.github[repository.github]?.host],
+      ['jira', repository.jira, repository.jira && config.jira.connections[repository.jira]?.baseUrl],
+    ] as const;
+    for (const [type, name, address] of used) {
+      if (name && address) found.set(`${type}/${name}`, { type, name, host: hostOf(address) });
+    }
+  }
+  return [...found.keys()].sort().map((key) => found.get(key)!);
+}
+
 export const RESOURCES: ResourceDefinition[] = [
   {
     name: 'projects',
@@ -60,6 +111,30 @@ export const RESOURCES: ResourceDefinition[] = [
       const page = paginate(ctx.repositories(), query.cursor);
       return { ...page, items: page.items.map((repository) => repositoryItem(ctx, repository)) };
     },
+  },
+  {
+    name: 'repository',
+    path: ['repositories', ':name'],
+    query: [],
+    description: 'Provider, models, default intervals, default Agents and skills of one Repository.',
+    read: (ctx, vars) => repositoryDetail(ctx, vars.name!),
+  },
+  {
+    name: 'agents',
+    path: ['agents'],
+    query: ['cursor'],
+    description: 'Agents an Automation can use (agentId).',
+    read(ctx, _vars, query) {
+      const agents = ctx.core.agents.listAgents().map(({ id, name }) => ({ id, name }));
+      return paginate(agents, query.cursor);
+    },
+  },
+  {
+    name: 'connections',
+    path: ['connections'],
+    query: ['cursor'],
+    description: 'GitHub, GitLab and Jira connections of the visible Repositories.',
+    read: (ctx, _vars, query) => paginate(connections(ctx), query.cursor),
   },
 ];
 

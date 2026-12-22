@@ -111,4 +111,13 @@ export async function readError(
   throw new Error(`Reading ${uri} did not fail`);
 }
 
+// A tool call's parsed payload; failures carry `error`.
+export async function call(client: Client, name: string, args: Record<string, unknown>) {
+  const result = await client.callTool({ name, arguments: args });
+  const content = result.content[0]!;
+  if (content.type !== 'text') throw new Error('Expected a text result');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { isError: result.isError === true, body: JSON.parse(content.text) as any };
+}
+
 export const names = (page: { items: { name: string }[] }) => page.items.map((item) => item.name);

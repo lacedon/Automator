@@ -2,10 +2,19 @@ import { McpServer, ProtocolError } from '@modelcontextprotocol/server';
 import type { Context } from './context';
 import { toFailure, type McpFailure } from './errors';
 import { RESOURCES, bareUri, isStatic, readResource, templateUri } from './resources';
+import { callTool, listTools } from './tools';
 
 const MIME = 'application/json';
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+
+const INSTRUCTIONS = [
+  'Automator follows up on merge requests, pull requests, Jira tickets and other URLs through Automations.',
+  'Read data from resources; change it with tools.',
+  'Before creating an Automation, read automator://repositories, then automator://repositories/{name}.',
+  'Lists return 10 items and a nextCursor: pass it back as ?cursor=, keeping the other query parameters.',
+  'automator://automations also takes ?state= and ?repository=. Names in URIs are percent-encoded.',
+].join('\n');
 
 function protocolError(uri: string, failure: McpFailure): ProtocolError {
   const { code, message, isRetryable } = failure;
@@ -16,7 +25,10 @@ function protocolError(uri: string, failure: McpFailure): ProtocolError {
 // One server per request (stateless). The handlers are set on the low-level server because resources need their own URI
 // matching and error shapes.
 export function createServer(ctx: Context): McpServer {
-  const mcp = new McpServer({ name: 'automator', version: '1' }, { capabilities: { resources: {}, tools: {} } });
+  const mcp = new McpServer(
+    { name: 'automator', version: '1' },
+    { capabilities: { resources: {}, tools: {} }, instructions: INSTRUCTIONS },
+  );
   mcp.server.setRequestHandler('resources/list', () => ({
     resources: RESOURCES.filter(isStatic).map((resource) => ({
       uri: bareUri(resource),
@@ -42,6 +54,9 @@ export function createServer(ctx: Context): McpServer {
       throw protocolError(uri, toFailure(error));
     }
   });
-  mcp.server.setRequestHandler('tools/list', () => ({ tools: [] }));
+  mcp.server.setRequestHandler('tools/list', () => ({ tools: listTools() }));
+  mcp.server.setRequestHandler('tools/call', (request) =>
+    callTool(ctx, request.params.name, request.params.arguments ?? {}),
+  );
   return mcp;
 }
