@@ -375,14 +375,17 @@ export class RunExecutor {
       );
     }
 
-    const chosenAgentId =
+    const chosenAgent =
       run.watchId === null
-        ? run.agentId
+        ? run.agent
         : ((
-            db.prepare('SELECT agent_id FROM watches WHERE id = ?').get(run.watchId) as
-              { agent_id: number | null } | undefined
-          )?.agent_id ?? null);
-    const { agent, template } = this.deps.agents.resolve(run.repository, run.workflowType, chosenAgentId);
+            db.prepare('SELECT agent FROM watches WHERE id = ?').get(run.watchId) as
+              { agent: string | null } | undefined
+          )?.agent ?? null);
+    const { agent, template, missingAgent } = this.deps.agents.resolve(run.repository, run.workflowType, chosenAgent);
+    if (missingAgent !== null) {
+      return failure('AGENT_NOT_FOUND', `Agent "${missingAgent}" was not found`);
+    }
     const agentInstructions = agent?.instructions.trim() ?? '';
     if (agentInstructions === '') {
       return failure(

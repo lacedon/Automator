@@ -59,7 +59,7 @@ test('Agents and Workflow settings use modal editors while direct Agent links st
   await create.getByRole('button', { name: 'Create Agent', exact: true }).click();
   await expect(create.locator('.error-box')).toBeVisible();
   await expect(create.getByLabel('Instructions', { exact: true })).toHaveValue('Preserve the preview interaction.');
-  await create.getByLabel('Name', { exact: true }).fill('Modal agent');
+  await create.getByLabel('Name', { exact: true }).fill('Modal-agent');
   let releaseSave: () => void = () => {};
   const heldSave = new Promise<void>((resolve) => {
     releaseSave = resolve;
@@ -78,9 +78,9 @@ test('Agents and Workflow settings use modal editors while direct Agent links st
   }
   await expect(create).not.toBeVisible();
   await page.unroute('**/settings/agents');
-  const agent = page.getByRole('row', { name: /^Modal agent(\s|$)/ });
+  const agent = page.getByRole('row', { name: /^Modal-agent(\s|$)/ });
   await agent.getByRole('button', { name: 'Open', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit Agent: Modal agent' });
+  const edit = page.getByRole('dialog', { name: 'Edit Agent: Modal-agent' });
   await expect(edit.locator('.settings-dialog-footer').getByRole('button', { name: 'Save Agent' })).toBeVisible();
   await expect(edit.locator('form').getByRole('link', { name: 'Open full page' })).toBeVisible();
   await expect(edit.getByLabel('Instructions', { exact: true })).toHaveValue('Preserve the preview interaction.');
@@ -90,7 +90,7 @@ test('Agents and Workflow settings use modal editors while direct Agent links st
   await agent.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(edit.getByLabel('Instructions', { exact: true })).toHaveValue('Updated modal instructions.');
   await edit.getByRole('link', { name: 'Open full page' }).click();
-  await expect(page).toHaveURL(/\/settings\/agents\/\d+$/);
+  await expect(page).toHaveURL(/\/settings\/agents\/Modal-agent$/);
   await expect(page.getByLabel('Instructions', { exact: true })).toBeVisible();
   await page.goto('/settings/agents');
   await page

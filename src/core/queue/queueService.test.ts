@@ -79,13 +79,13 @@ describe('QueueService', () => {
 
   test('stores the chosen Agent on an ad-hoc Run and rejects an unknown one', async () => {
     const { db, queue } = setup();
-    const agentId = (db.prepare('SELECT id FROM agents LIMIT 1').get() as { id: number }).id;
-    const chosen = await queue.requestAdhoc({ repository: 'pages', prompt: 'p', agentId });
-    expect(chosen).toMatchObject({ ok: true, value: { run: { agentId } } });
+    const name = db.prepare('SELECT name FROM agents ORDER BY id LIMIT 1').pluck().get() as string;
+    const chosen = await queue.requestAdhoc({ repository: 'pages', prompt: 'p', agent: name.toUpperCase() });
+    expect(chosen).toMatchObject({ ok: true, value: { run: { agent: name } } });
     const plain = await queue.requestAdhoc({ repository: 'pages', prompt: 'p' });
-    expect(plain).toMatchObject({ ok: true, value: { run: { agentId: null } } });
-    const unknown = await queue.requestAdhoc({ repository: 'pages', prompt: 'p', agentId: 9999 });
-    expect(unknown).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', field: 'agentId' } });
+    expect(plain).toMatchObject({ ok: true, value: { run: { agent: null } } });
+    const unknown = await queue.requestAdhoc({ repository: 'pages', prompt: 'p', agent: 'ghost' });
+    expect(unknown).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', field: 'agent' } });
   });
 
   test('rejects ad-hoc models not configured for the selected provider', async () => {
@@ -855,9 +855,9 @@ describe('Chat modes', () => {
     if (!branch.ok) throw new Error('branch failed');
     expect(branch.value.run.chatSessionId).not.toBeNull();
     expect(branch.value.run.chatSessionId).not.toBe(first.value.run.chatSessionId);
-    const rows = sessions(db) as { provider: string; model: string; agent_id: number | null }[];
+    const rows = sessions(db) as { provider: string; model: string; agent: string | null }[];
     expect(rows).toHaveLength(2);
-    expect(rows[1]).toMatchObject({ provider: rows[0]!.provider, model: rows[0]!.model, agent_id: rows[0]!.agent_id });
+    expect(rows[1]).toMatchObject({ provider: rows[0]!.provider, model: rows[0]!.model, agent: rows[0]!.agent });
   });
 
   test('branching a Follow-up Chat stays Follow-up', () => {

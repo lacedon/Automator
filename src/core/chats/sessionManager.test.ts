@@ -224,7 +224,7 @@ function setup(
     return toRun(t.db.prepare('SELECT * FROM runs WHERE id = ?').get(info.lastInsertRowid));
   };
   const newChat = (repository = 'pages') => {
-    const session = sessions.create({ repository, provider: 'pi', model: 'm', agentId: null });
+    const session = sessions.create({ repository, provider: 'pi', model: 'm', agent: null });
     return { session, run: newRun(session) };
   };
   const startOptions = { model: 'm', env: {}, tools: open };

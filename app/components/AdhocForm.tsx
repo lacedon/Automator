@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { FormOptions } from '@core/index';
 import { queueAdhoc } from '../actions/adhoc';
-import { defaultAgentId } from '../lib/defaultAgent';
+import { defaultAgentName } from '../lib/defaultAgent';
 import { AgentSelect, type AgentPick } from './AgentSelect';
 import { ErrorBox } from './ErrorBox';
 import { providerLabel } from '../lib/providerLabel';
@@ -53,7 +53,7 @@ export function AdhocForm({
   };
 
   const workflowType = ticket.trim() === '' ? 'free-adhoc' : 'ticket-adhoc';
-  const defaultAgent = defaultAgentId(options.agentAssignments, repository, workflowType);
+  const defaultAgent = defaultAgentName(options.agentAssignments, repository, workflowType);
   const repo = options.repositories.find((r) => r.name === repository);
   const settings = options.byRepository[repository] ?? options;
   const interactive = settings.interactive;
@@ -79,10 +79,10 @@ export function AdhocForm({
   ];
   const commands = withSkills(builtIns, settings.skills, { global: t('skillGlobal'), local: t('skillLocal') });
   const mentions: Suggestion[] = options.agents.map((a) => ({
-    id: `agent:${a.id}`,
+    id: `agent:${a.name}`,
     label: a.name,
     hint: t('agentHint'),
-    apply: () => setAgentPick({ forDefault: defaultAgent, value: String(a.id) }),
+    apply: () => setAgentPick({ forDefault: defaultAgent, value: a.name }),
   }));
 
   return (
@@ -144,7 +144,7 @@ export function AdhocForm({
             id="ah-agent"
             options={options}
             defaultAgent={defaultAgent}
-            className={inputClass('agentId')}
+            className={inputClass('agent')}
             picked={agentPick}
             onPick={setAgentPick}
           />

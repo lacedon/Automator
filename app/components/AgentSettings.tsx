@@ -31,6 +31,8 @@ type Props = {
 };
 
 const BLOCKED = '__blocked';
+const sameAgent = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  a != null && b != null && a.toLowerCase() === b.toLowerCase();
 const INHERIT = '';
 
 type Translate = (key: 'slotDefault' | 'deleteNone' | 'deleteAssigned', values?: Record<string, string>) => string;
@@ -98,7 +100,7 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
   return (
     <form id={formId} onSubmit={submit}>
       {state !== null && <ErrorBox error={state.error} />}
-      {agent && <input type="hidden" name="id" value={agent.id} />}
+      {agent && <input type="hidden" name="originalName" value={agent.name} />}
       <div className="field">
         <label htmlFor={`${idPrefix}-name`}>{t('name')}</label>
         <input
@@ -107,6 +109,14 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
           className={invalid === 'name' ? 'input-err' : undefined}
           defaultValue={echoed('name', agent?.name ?? '')}
           required
+        />
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-description`}>{t('description')}</label>
+        <input
+          id={`${idPrefix}-description`}
+          name="description"
+          defaultValue={echoed('description', agent?.description ?? '')}
         />
       </div>
       <div className="field">
@@ -180,7 +190,7 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
       </div>
       {agent && close && (
         <p>
-          <Link href={`/settings/agents/${agent.id}`}>{t('openFullPage')}</Link>
+          <Link href={`/settings/agents/${encodeURIComponent(agent.name)}`}>{t('openFullPage')}</Link>
         </p>
       )}
       <SettingsDialogActions>
@@ -202,13 +212,13 @@ function AgentCard({
   labels: Map<WorkflowType, string>;
 }) {
   const t = useTranslations('AgentSettings');
-  const references = assignments.filter((a) => a.agentId === agent.id);
+  const references = assignments.filter((a) => sameAgent(a.agent, agent.name));
   const served =
     references.length === 0
       ? t('notAssigned')
       : t('serves', { slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
   const prepare = async (): Promise<ActionResult<string>> => {
-    const result = await agentDeletionImpact(agent.id);
+    const result = await agentDeletionImpact(agent.name);
     if (!result.ok) return result;
     if (result.value === undefined) return { ok: true };
     return { ok: true, value: buildAgentDeletionMessage(agent.name, result.value, labels, t) };
@@ -227,7 +237,7 @@ function AgentCard({
             message={buildAgentDeletionMessage(agent.name, references, labels, t)}
             confirmLabel={t('deleteAgent')}
             dismissLabel={t('keepAgent')}
-            action={deleteAgent.bind(null, agent.id)}
+            action={deleteAgent.bind(null, agent.name)}
             prepare={prepare}
           />
         </>
@@ -264,9 +274,9 @@ function AssignmentSelect({
       ? repository === null
         ? BLOCKED
         : INHERIT
-      : slot.agentId === null
+      : slot.agent === null
         ? BLOCKED
-        : String(slot.agentId);
+        : (agents.find((a) => sameAgent(a.name, slot.agent))?.name ?? BLOCKED);
 
   const change = (next: string) => {
     setPending(true);
@@ -275,7 +285,7 @@ function AssignmentSelect({
         onResult(
           next === INHERIT
             ? await clearRepositoryAgent(repository!, workflowType)
-            : await assignAgent(repository, workflowType, Number(next)),
+            : await assignAgent(repository, workflowType, next),
         );
       } catch (e) {
         onResult(errorMessage(e));
@@ -294,7 +304,7 @@ function AssignmentSelect({
           {repository === null && slot === undefined ? t('notSetBlocked') : t('noAgentBlocked')}
         </option>
         {agents.map((a) => (
-          <option key={a.id} value={a.id}>
+          <option key={a.id} value={a.name}>
             {a.name}
           </option>
         ))}
@@ -442,7 +452,7 @@ export function AgentSettings({ agents, assignments, templates, repositories, wo
           const defaultSlot = assignments.find(
             (assignment) => assignment.repository === null && assignment.workflowType === type,
           );
-          const defaultAgent = agents.find((agent) => agent.id === defaultSlot?.agentId);
+          const defaultAgent = agents.find((agent) => sameAgent(agent.name, defaultSlot?.agent));
           return (
             <SettingsTableRow
               key={type}

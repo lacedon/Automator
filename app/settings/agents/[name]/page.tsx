@@ -6,13 +6,14 @@ import { getCore } from '../../../lib/core';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AgentPage({ params }: { params: Promise<{ id: string }> }) {
-  const id = Number((await params).id);
+export default async function AgentPage({ params }: { params: Promise<{ name: string }> }) {
+  const name = decodeURIComponent((await params).name);
   const core = getCore();
   const t = await getTranslations('AgentSettings');
-  const agent = Number.isInteger(id) ? core.agents.getAgent(id) : null;
+  // An old name still opens the renamed Agent (rename aliases).
+  const agent = core.agents.findAgent(name);
   if (agent === null) notFound();
-  const serves = core.agents.listAssignments().filter((a) => a.agentId === agent.id);
+  const serves = core.agents.listAssignments().filter((a) => a.agent?.toLowerCase() === agent.name.toLowerCase());
   return (
     <div className="agent-page">
       <Link href="/settings/agents" className="plain-link">

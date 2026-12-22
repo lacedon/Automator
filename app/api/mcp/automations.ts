@@ -105,7 +105,7 @@ export function automationDetail(ctx: Context, id: number) {
     intervalIsDefault: view.settings.intervalIsDefault,
     initialReview: view.settings.initialReview,
     initialReviewIsDefault: view.settings.initialReviewIsDefault,
-    agentId: watch.agentId,
+    agent: watch.agent,
     precheckInstructions: watch.precheckInstructions,
     precheckScript: watch.precheckScript,
     precheckProblem: hidden(watch.precheckProblem),

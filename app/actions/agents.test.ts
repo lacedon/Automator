@@ -32,6 +32,12 @@ beforeEach(() => {
 
 afterEach(() => core.close());
 
+function makeAgent(name: string, instructions = 'x') {
+  const result = core.agents.createAgent({ name, instructions });
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
+
 function form(fields: Record<string, string>): FormData {
   const data = new FormData();
   for (const [k, v] of Object.entries(fields)) data.set(k, v);
@@ -39,19 +45,41 @@ function form(fields: Record<string, string>): FormData {
 }
 
 test('saveAgent creates an Agent and echoes nothing on success', async () => {
-  const result = await saveAgent(null, form({ name: ' Reviewer ', instructions: 'Be strict.' }));
+  const result = await saveAgent(
+    null,
+    form({ name: ' Reviewer ', instructions: 'Be strict.', description: 'Strict reviews' }),
+  );
   expect(result).toBeNull();
-  expect(core.agents.listAgents().at(-1)).toMatchObject({ name: 'Reviewer', instructions: 'Be strict.' });
+  expect(core.agents.listAgents().at(-1)).toMatchObject({
+    name: 'Reviewer',
+    instructions: 'Be strict.',
+    description: 'Strict reviews',
+  });
   expect(revalidatePath).toHaveBeenCalledWith('/', 'layout');
 });
 
-test('saveAgent updates an existing Agent and reports a missing one', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  expect(await saveAgent(null, form({ id: String(agent.id), name: 'B', instructions: 'y' }))).toBeNull();
-  expect(core.agents.getAgent(agent.id)).toMatchObject({ name: 'B', instructions: 'y' });
+test('saveAgent updates an existing Agent, renames it and reports a missing one', async () => {
+  const agent = makeAgent('A');
+  expect(await saveAgent(null, form({ originalName: 'A', name: 'B', instructions: 'y' }))).toBeNull();
+  expect(core.agents.getAgent('B')).toMatchObject({ id: agent.id, name: 'B', instructions: 'y' });
+  expect(core.agents.findAgent('A')?.id).toBe(agent.id);
 
-  const missing = await saveAgent(null, form({ id: '9999', name: 'B', instructions: 'y' }));
+  const missing = await saveAgent(null, form({ originalName: 'ghost', name: 'C', instructions: 'y' }));
   expect(missing).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+});
+
+test('saveAgent reports NAME_TAKEN for a create or rename onto an existing name (AC23)', async () => {
+  makeAgent('taken');
+  makeAgent('other');
+  expect(await saveAgent(null, form({ name: 'TAKEN', instructions: 'y' }))).toMatchObject({
+    ok: false,
+    error: { code: 'NAME_TAKEN', name: 'TAKEN' },
+    values: { name: 'TAKEN' },
+  });
+  expect(await saveAgent(null, form({ originalName: 'other', name: 'taken', instructions: 'y' }))).toMatchObject({
+    ok: false,
+    error: { code: 'NAME_TAKEN' },
+  });
 });
 
 test('saveAgent rejects a blank name and keeps the submitted values', async () => {
@@ -67,25 +95,25 @@ test('saveAgent rejects a blank name and keeps the submitted values', async () =
 
 test('assignAgent sets default and Repository assignments', async () => {
   core.config.repositories = {};
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  expect(await assignAgent(null, 'mr-watch', agent.id)).toEqual({ ok: true });
-  expect(await assignAgent('pages', 'jira-watch', agent.id)).toEqual({ ok: true });
+  const agent = makeAgent('A');
+  expect(await assignAgent(null, 'mr-watch', agent.name)).toEqual({ ok: true });
+  expect(await assignAgent('pages', 'jira-watch', agent.name)).toEqual({ ok: true });
   expect(core.agents.resolve('api', 'mr-watch').agent?.id).toBe(agent.id);
   expect(core.agents.resolve('pages', 'jira-watch')).toMatchObject({ assignmentScope: 'repository' });
 });
 
 test('assignAgent validates Workflow, Repository and Agent', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
+  const agent = makeAgent('A');
   const before = core.agents.listAssignments();
-  expect(await assignAgent(null, 'bogus', agent.id)).toMatchObject({
+  expect(await assignAgent(null, 'bogus', agent.name)).toMatchObject({
     ok: false,
     error: { code: 'INVALID_INPUT', field: 'workflowType' },
   });
-  expect(await assignAgent('nope', 'mr-watch', agent.id)).toMatchObject({
+  expect(await assignAgent('nope', 'mr-watch', agent.name)).toMatchObject({
     ok: false,
     error: { code: 'UNKNOWN_REPOSITORY', name: 'nope' },
   });
-  expect(await assignAgent('pages', 'mr-watch', 9999)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  expect(await assignAgent('pages', 'mr-watch', 'ghost')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
   expect(core.agents.listAssignments()).toEqual(before);
 });
 
@@ -120,8 +148,8 @@ test('Agent Settings shows actionable status for an invalid persisted Repository
 });
 
 test('clearRepositoryAgent removes only the Repository override', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  core.agents.assign('pages', 'mr-watch', agent.id);
+  const agent = makeAgent('A');
+  core.agents.assign('pages', 'mr-watch', agent.name);
   expect(await clearRepositoryAgent('pages', 'mr-watch')).toEqual({ ok: true });
   expect(core.agents.resolve('pages', 'mr-watch').assignmentScope).toBe('default');
   expect(await clearRepositoryAgent('nope', 'mr-watch')).toMatchObject({
@@ -142,41 +170,41 @@ test('saveTemplate stores, replaces and clears one template per Workflow', async
 });
 
 test('agentDeletionImpact lists every affected reference without deleting', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  core.agents.assign(null, 'mr-watch', agent.id);
-  core.agents.assign('pages', 'jira-watch', agent.id);
-  core.agents.assign('api', 'free-adhoc', agent.id);
+  const agent = makeAgent('A');
+  core.agents.assign(null, 'mr-watch', agent.name);
+  core.agents.assign('pages', 'jira-watch', agent.name);
+  core.agents.assign('api', 'free-adhoc', agent.name);
 
-  const result = await agentDeletionImpact(agent.id);
+  const result = await agentDeletionImpact(agent.name);
   expect(result).toMatchObject({ ok: true });
   expect(result.ok && result.value).toEqual([
-    { repository: null, workflowType: 'mr-watch', agentId: agent.id },
-    { repository: 'api', workflowType: 'free-adhoc', agentId: agent.id },
-    { repository: 'pages', workflowType: 'jira-watch', agentId: agent.id },
+    { repository: null, workflowType: 'mr-watch', agent: agent.name },
+    { repository: 'api', workflowType: 'free-adhoc', agent: agent.name },
+    { repository: 'pages', workflowType: 'jira-watch', agent: agent.name },
   ]);
-  expect(core.agents.getAgent(agent.id)).not.toBeNull();
-  expect(await agentDeletionImpact(9999)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  expect(core.agents.getAgent(agent.name)).not.toBeNull();
+  expect(await agentDeletionImpact('ghost')).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
 });
 
 test('agentDeletionImpact includes references added after an earlier lookup', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  expect(await agentDeletionImpact(agent.id)).toMatchObject({ ok: true, value: [] });
+  const agent = makeAgent('A');
+  expect(await agentDeletionImpact(agent.name)).toMatchObject({ ok: true, value: [] });
 
-  core.agents.assign('pages', 'jira-watch', agent.id);
+  core.agents.assign('pages', 'jira-watch', agent.name);
 
-  expect(await agentDeletionImpact(agent.id)).toMatchObject({
+  expect(await agentDeletionImpact(agent.name)).toMatchObject({
     ok: true,
-    value: [{ repository: 'pages', workflowType: 'jira-watch', agentId: agent.id }],
+    value: [{ repository: 'pages', workflowType: 'jira-watch', agent: agent.name }],
   });
 });
 
 test('deleteAgent clears references to blocking null slots and returns them', async () => {
-  const agent = core.agents.createAgent({ name: 'A', instructions: 'x' });
-  core.agents.assign('pages', 'mr-watch', agent.id);
-  const result = await deleteAgent(agent.id);
-  expect(result.ok && result.value).toEqual([{ repository: 'pages', workflowType: 'mr-watch', agentId: agent.id }]);
-  expect(core.agents.getAgent(agent.id)).toBeNull();
+  const agent = makeAgent('A');
+  core.agents.assign('pages', 'mr-watch', agent.name);
+  const result = await deleteAgent(agent.name);
+  expect(result.ok && result.value).toEqual([{ repository: 'pages', workflowType: 'mr-watch', agent: agent.name }]);
+  expect(core.agents.getAgent(agent.name)).toBeNull();
   expect(core.agents.resolve('pages', 'mr-watch')).toMatchObject({ agent: null, assignmentScope: 'blocked' });
-  expect(await deleteAgent(agent.id)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
-  expect(await deleteAgent(-1)).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+  expect(await deleteAgent(agent.name)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  expect(await deleteAgent('  ')).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
 });

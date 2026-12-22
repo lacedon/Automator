@@ -60,7 +60,7 @@ describe('the list', () => {
       intervalIsDefault: true,
       initialReview: 'baseline-only',
       initialReviewIsDefault: true,
-      agentId: null,
+      agent: null,
       precheckInstructions: null,
       precheckScript: null,
       precheckProblem: null,

@@ -10,7 +10,7 @@ import type { ActionResult, FormResult } from './types';
 
 const WORKFLOW_TYPES = ['mr-watch', 'jira-watch', 'free-watch', 'ticket-adhoc', 'free-adhoc'] as const;
 
-const idSchema = z.number().int().positive();
+const nameSchema = z.string().trim().min(1);
 const workflowSchema = z.enum(WORKFLOW_TYPES);
 
 function refresh(): void {
@@ -23,12 +23,21 @@ function unknownRepository(name: string): AppError | null {
   return repositories.get(name) !== null ? null : { code: 'UNKNOWN_REPOSITORY', name, known, attemptFile: null };
 }
 
-const AGENT_FIELDS = ['id', 'name', 'instructions', 'allowAllTools', 'allowedTools', 'blockedTools'] as const;
+const AGENT_FIELDS = [
+  'originalName',
+  'name',
+  'description',
+  'instructions',
+  'allowAllTools',
+  'allowedTools',
+  'blockedTools',
+] as const;
 export type AgentFormValues = Partial<Record<(typeof AGENT_FIELDS)[number], string>>;
 
 const agentSchema = z.object({
-  id: z.coerce.number().int().positive().optional(),
+  originalName: z.string().optional(),
   name: z.string().trim().min(1, 'Name is required'),
+  description: z.string().trim().default(''),
   instructions: z.string(),
   allowAllTools: z.string().optional(),
   allowedTools: z.string().default(''),
@@ -53,24 +62,22 @@ export async function saveAgent(
     const value = formData.get(field);
     if (typeof value === 'string') values[field] = value;
   }
-  const input = parseInput(agentSchema, { ...values, id: values.id || undefined });
+  const input = parseInput(agentSchema, { ...values, originalName: values.originalName || undefined });
   if (!input.ok) return { ...input, values };
   const guard = await requireAdmin();
   if (!guard.ok) return { ...guard, values };
-  const { id, ...fields } = input.value;
+  const { originalName, ...fields } = input.value;
   const agent = {
     name: fields.name,
+    description: fields.description,
     instructions: fields.instructions,
     allowAllTools: fields.allowAllTools !== undefined,
     allowedTools: toolList(fields.allowedTools),
     blockedTools: toolList(fields.blockedTools),
   };
   const agents = getCore().agents;
-  if (id === undefined) {
-    agents.createAgent(agent);
-  } else if (agents.updateAgent(id, agent) === null) {
-    return { ok: false, error: { code: 'NOT_FOUND' }, values };
-  }
+  const saved = originalName === undefined ? agents.createAgent(agent) : agents.updateAgent(originalName, agent);
+  if (!saved.ok) return { ...saved, values };
   refresh();
   return null;
 }
@@ -91,15 +98,15 @@ export async function generateAgentInstructions(
 const assignSchema = z.object({
   repository: z.string().min(1).nullable(),
   workflowType: workflowSchema,
-  agentId: idSchema,
+  agent: nameSchema,
 });
 
 export async function assignAgent(
   repository: string | null,
   workflowType: string,
-  agentId: number,
+  agent: string,
 ): Promise<ActionResult> {
-  const input = parseInput(assignSchema, { repository, workflowType, agentId });
+  const input = parseInput(assignSchema, { repository, workflowType, agent });
   if (!input.ok) return input;
   const guard = await requireAdmin();
   if (!guard.ok) return guard;
@@ -108,8 +115,8 @@ export async function assignAgent(
     const unknown = unknownRepository(input.value.repository);
     if (unknown) return { ok: false, error: unknown };
   }
-  if (agents.getAgent(input.value.agentId) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
-  agents.assign(input.value.repository, input.value.workflowType, input.value.agentId);
+  if (agents.getAgent(input.value.agent) === null) return { ok: false, error: { code: 'NOT_FOUND' } };
+  agents.assign(input.value.repository, input.value.workflowType, input.value.agent);
   refresh();
   return { ok: true };
 }
@@ -153,8 +160,8 @@ export async function saveTemplate(
   return null;
 }
 
-export async function agentDeletionImpact(id: number): Promise<ActionResult<AgentAssignment[]>> {
-  const input = parseInput(idSchema, id);
+export async function agentDeletionImpact(name: string): Promise<ActionResult<AgentAssignment[]>> {
+  const input = parseInput(nameSchema, name);
   if (!input.ok) return input;
   const guard = await requireAdmin();
   if (!guard.ok) return guard;
@@ -163,8 +170,8 @@ export async function agentDeletionImpact(id: number): Promise<ActionResult<Agen
   return { ok: true, value: agents.assignmentReferences(input.value) };
 }
 
-export async function deleteAgent(id: number): Promise<ActionResult<AgentAssignment[]>> {
-  const input = parseInput(idSchema, id);
+export async function deleteAgent(name: string): Promise<ActionResult<AgentAssignment[]>> {
+  const input = parseInput(nameSchema, name);
   if (!input.ok) return input;
   const guard = await requireAdmin();
   if (!guard.ok) return guard;

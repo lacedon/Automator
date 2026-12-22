@@ -54,11 +54,11 @@ function queued(db: Database) {
 describe('WatchService.create', () => {
   test('stores the chosen Agent and rejects an unknown one', () => {
     const { db, service } = setup();
-    const agentId = (db.prepare('SELECT id FROM agents LIMIT 1').get() as { id: number }).id;
-    expect(value(service.create({ target: MR, repository: 'pages', agentId })).agentId).toBe(agentId);
-    const r = service.create({ target: `${MR}0`, repository: 'pages', agentId: 9999 });
-    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', field: 'agentId' } });
-    expect(value(service.create({ target: `${MR}1`, repository: 'pages' })).agentId).toBeNull();
+    const name = db.prepare('SELECT name FROM agents ORDER BY id LIMIT 1').pluck().get() as string;
+    expect(value(service.create({ target: MR, repository: 'pages', agent: name.toUpperCase() })).agent).toBe(name);
+    const r = service.create({ target: `${MR}0`, repository: 'pages', agent: 'ghost' });
+    expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT', field: 'agent' } });
+    expect(value(service.create({ target: `${MR}1`, repository: 'pages' })).agent).toBeNull();
   });
 
   test('create unknown repository writes attempt file and saves nothing', () => {

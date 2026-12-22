@@ -13,8 +13,9 @@ export function migrate(db: Database): void {
     db.exec('BEGIN IMMEDIATE');
     try {
       const applied = db.pragma('user_version', { simple: true }) as number;
-      for (const { version, sql } of ordered) {
+      for (const { version, sql, before } of ordered) {
         if (version <= applied) continue;
+        before?.(db);
         db.exec(sql);
         db.pragma(`user_version = ${version}`);
       }

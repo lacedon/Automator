@@ -28,7 +28,7 @@ function insertRun(db: ReturnType<typeof setup>['db'], sessionId: number | null)
 describe('ChatSessionService', () => {
   test('creates, reads and links sessions to Runs', () => {
     const { db, service } = setup();
-    const session = service.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+    const session = service.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
     expect(session).toMatchObject({ mode: 'interactive', createdAt: 1_000, closedAt: null, providerSessionId: null });
     expect(service.get(session.id)).toEqual(session);
     expect(service.get(999)).toBeNull();

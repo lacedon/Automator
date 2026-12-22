@@ -101,7 +101,7 @@ const FORM_FIELDS = [
   'precheckScript',
   'interval',
   'model',
-  'agentId',
+  'agent',
   'initialReview',
 ] as const;
 
@@ -160,7 +160,10 @@ const editableFields = {
 const createSchema = z.object({
   target: z.string(),
   repository: z.string(),
-  agentId: z.coerce.number().int().positive().optional(),
+  agent: z
+    .string()
+    .optional()
+    .transform((v) => (v?.trim() ? v.trim() : undefined)),
   ...editableFields,
 });
 const updateSchema = z.object({ id: z.coerce.number().int().positive(), ...editableFields });

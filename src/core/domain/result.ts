@@ -11,6 +11,7 @@ export type AppError =
   | { code: 'INVALID_STATE'; state: WatchState | RunStatus; action: string }
   | { code: 'RUN_IN_PROGRESS'; runId: number }
   | { code: 'JIRA_DISABLED' }
+  | { code: 'NAME_TAKEN'; name: string }
   | { code: 'FORBIDDEN' }
   | { code: 'NOT_FOUND' };
 

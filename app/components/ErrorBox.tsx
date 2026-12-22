@@ -25,6 +25,8 @@ function describe(error: SimpleError, t: T): string {
       return t('runInProgress', { runId: error.runId });
     case 'JIRA_DISABLED':
       return t('jiraDisabled');
+    case 'NAME_TAKEN':
+      return t('nameTaken', { name: error.name });
     case 'FORBIDDEN':
       return t('forbidden');
     case 'NOT_FOUND':

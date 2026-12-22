@@ -10,9 +10,9 @@ vi.mock('../actions/agents', () => ({}));
 
 test('buildAgentDeletionMessage lists every affected slot', () => {
   const references: AgentAssignment[] = [
-    { repository: null, workflowType: 'mr-watch', agentId: 7 },
-    { repository: 'api', workflowType: 'free-adhoc', agentId: 7 },
-    { repository: 'pages', workflowType: 'jira-watch', agentId: 7 },
+    { repository: null, workflowType: 'mr-watch', agent: 'Reviewer' },
+    { repository: 'api', workflowType: 'free-adhoc', agent: 'Reviewer' },
+    { repository: 'pages', workflowType: 'jira-watch', agent: 'Reviewer' },
   ];
   const labels = new Map<WorkflowType, string>([
     ['mr-watch', 'Merge Request Automation'],

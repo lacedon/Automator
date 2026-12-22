@@ -43,7 +43,7 @@ function setup() {
     repository: 'pages',
     provider: 'pi',
     model: 'm',
-    agentId: null,
+    agent: null,
   });
   const insertRun = (status: string, parent: number | null) =>
     Number(
@@ -119,7 +119,7 @@ describe('setTimer / cancelTimer', () => {
       repository: 'pages',
       provider: 'pi',
       model: 'm',
-      agentId: null,
+      agent: null,
     });
     expect(setTimer(s.db, s.session.id, { fireAt: 10, message: 'a', createdAt: 1 })).toEqual({
       stored: true,
@@ -159,7 +159,7 @@ describe('fireDueChatTimers', () => {
       repository: 'poison',
       provider: 'pi',
       model: 'm',
-      agentId: null,
+      agent: null,
     });
     s.db
       .prepare(

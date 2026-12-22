@@ -9,15 +9,15 @@ export class ChatSessionService {
   ) {}
 
   // Runs inside the caller's transaction, so the session and its first Run appear together.
-  create(input: { repository: string; provider: ProviderName; model: string; agentId: number | null }): ChatSession {
+  create(input: { repository: string; provider: ProviderName; model: string; agent: string | null }): ChatSession {
     const now = this.clock.now();
     return toChatSession(
       this.db
         .prepare(
-          `INSERT INTO chat_sessions (mode, repository, provider, model, agent_id, created_at, last_activity_at)
+          `INSERT INTO chat_sessions (mode, repository, provider, model, agent, created_at, last_activity_at)
            VALUES ('interactive', ?, ?, ?, ?, ?, ?) RETURNING *`,
         )
-        .get(input.repository, input.provider, input.model, input.agentId, now, now),
+        .get(input.repository, input.provider, input.model, input.agent, now, now),
     );
   }
 

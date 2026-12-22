@@ -11,8 +11,8 @@ export interface TelegramLink {
 export type Wizard =
   | { step: 'repository' }
   | { step: 'ticket'; repository: string }
-  | { step: 'options'; repository: string; ticket: string | null; model: string | null; agentId: number | null }
-  | { step: 'prompt'; repository: string; ticket: string | null; model: string | null; agentId: number | null };
+  | { step: 'options'; repository: string; ticket: string | null; model: string | null; agent: string | null }
+  | { step: 'prompt'; repository: string; ticket: string | null; model: string | null; agent: string | null };
 
 export interface ChatState {
   projectId: number | null;
