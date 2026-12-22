@@ -121,6 +121,27 @@ describe('the list', () => {
   });
 });
 
+describe('paging while states change', () => {
+  test.each([
+    ['automator://automations?state=active', (id: number) => unwrap(h.core.watches.pause(id))],
+    [
+      'automator://needs-you',
+      (id: number) => h.core.db.prepare("UPDATE watches SET state = 'active' WHERE id = ?").run(id),
+    ],
+  ])('%s does not skip items that left the list after an earlier page', async (uri, leave) => {
+    const all = Array.from({ length: 12 }, (_, n) => add(n + 1));
+    if (uri.includes('needs-you')) all.forEach((id) => needsYou(id, 'why'));
+    const client = await h.connect(gina);
+
+    const first = await read(client, uri);
+    leave(all[0]!);
+    const second = await read(client, `${uri}${uri.includes('?') ? '&' : '?'}cursor=${first.nextCursor}`);
+
+    expect(second.items.map((item: { id: number }) => item.id)).toEqual(all.slice(10));
+    expect(second.nextCursor).toBeNull();
+  });
+});
+
 describe('one Automation', () => {
   test.each(['automator://automations/999', 'automator://automations/x', 'HIDDEN'])('%s is not found', async (uri) => {
     const hidden = add(1, 'api');

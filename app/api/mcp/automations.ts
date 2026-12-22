@@ -1,7 +1,7 @@
 import { formatDuration, intervalFor, type Watch, type WatchState } from '@core/index';
 import type { Context } from './context';
 import { invalidInput, notFound } from './errors';
-import { paginate } from './paging';
+import { paginate, paginateById } from './paging';
 import { hidePaths } from './paths';
 import { uriOf } from './uri';
 
@@ -58,12 +58,12 @@ export function automationList(ctx: Context, query: { state?: string; repository
     // Hidden and unknown Repositories look the same: nothing in them.
     if (repository === undefined) return paginate([], query.cursor);
   }
-  const page = paginate(visibleAutomations(ctx, { state, repository }), query.cursor);
+  const page = paginateById(visibleAutomations(ctx, { state, repository }), query.cursor);
   return { ...page, items: page.items.map((watch) => automationItem(ctx, watch)) };
 }
 
 export function needsYouList(ctx: Context, cursor: string | undefined) {
-  const page = paginate(visibleAutomations(ctx, { state: 'needs_you' }), cursor);
+  const page = paginateById(visibleAutomations(ctx, { state: 'needs_you' }), cursor);
   return {
     ...page,
     items: page.items.map((watch) => ({

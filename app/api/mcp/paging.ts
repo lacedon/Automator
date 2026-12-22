@@ -19,3 +19,12 @@ export function paginate<T>(items: T[], cursor: string | undefined): Page<T> {
   const end = start + PAGE_SIZE;
   return { items: items.slice(start, end), nextCursor: end < items.length ? encodeCursor(end) : null };
 }
+
+// For lists whose members come and go between two pages: the cursor is the last id shown, so nothing is skipped.
+// The items must be in ascending id order.
+export function paginateById<T extends { id: number }>(items: T[], cursor: string | undefined): Page<T> {
+  const after = decodeCursor(cursor) ?? 0;
+  const rest = items.filter((item) => item.id > after);
+  const page = rest.slice(0, PAGE_SIZE);
+  return { items: page, nextCursor: rest.length > PAGE_SIZE ? encodeCursor(page.at(-1)!.id) : null };
+}
