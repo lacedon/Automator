@@ -498,6 +498,14 @@
   },
   "ConfigForm": {
     "provider": "Proveedor",
+    "agentsSource": "Origen de agentes",
+    "agentsDir": "Carpeta de agentes",
+    "agentsSaveTo": "Guardar agentes nuevos en",
+    "sourceDb": "Base de datos",
+    "sourceFiles": "Archivos",
+    "sourceBoth": "Base de datos y archivos",
+    "saveToFile": "Archivo",
+    "saveToDb": "Base de datos",
     "onePerLine": "{field} (uno por línea)",
     "saving": "Guardando…",
     "save": "Guardar configuración"

@@ -498,6 +498,14 @@
   },
   "ConfigForm": {
     "provider": "Провайдер",
+    "agentsSource": "Источник агентов",
+    "agentsDir": "Папка агентов",
+    "agentsSaveTo": "Сохранять новых агентов в",
+    "sourceDb": "База данных",
+    "sourceFiles": "Файлы",
+    "sourceBoth": "База данных и файлы",
+    "saveToFile": "Файл",
+    "saveToDb": "База данных",
     "onePerLine": "{field} (по одному в строке)",
     "saving": "Сохранение…",
     "save": "Сохранить конфигурацию"

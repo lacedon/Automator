@@ -100,6 +100,42 @@ function ConfigValue({
     );
   }
 
+  const agentSelect =
+    path.length === 2 && path[0] === 'agents'
+      ? path[1] === 'source'
+        ? {
+            title: t('agentsSource'),
+            options: [
+              ['db', t('sourceDb')],
+              ['files', t('sourceFiles')],
+              ['both', t('sourceBoth')],
+            ],
+          }
+        : path[1] === 'saveTo'
+          ? {
+              title: t('agentsSaveTo'),
+              options: [
+                ['file', t('saveToFile')],
+                ['db', t('saveToDb')],
+              ],
+            }
+          : null
+      : null;
+  if (agentSelect !== null) {
+    return (
+      <div className="field">
+        <label htmlFor={id}>{agentSelect.title}</label>
+        <select id={id} value={String(value)} onChange={(event) => onChange(path, event.target.value)}>
+          {agentSelect.options.map(([option, optionLabel]) => (
+            <option key={option} value={option}>
+              {optionLabel}
+            </option>
+          ))}
+        </select>
+      </div>
+    );
+  }
+
   if (Array.isArray(value)) {
     return <LinesField id={id} field={field} value={value} path={path} onChange={onChange} />;
   }
@@ -128,7 +164,7 @@ function ConfigValue({
 
   return (
     <div className="field">
-      <label htmlFor={id}>{label(field)}</label>
+      <label htmlFor={id}>{path.join('.') === 'agents.dir' ? t('agentsDir') : label(field)}</label>
       <input
         id={id}
         type={typeof value === 'number' ? 'number' : 'text'}

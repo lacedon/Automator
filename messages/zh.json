@@ -498,6 +498,14 @@
   },
   "ConfigForm": {
     "provider": "提供方",
+    "agentsSource": "智能体来源",
+    "agentsDir": "智能体文件夹",
+    "agentsSaveTo": "新智能体保存到",
+    "sourceDb": "数据库",
+    "sourceFiles": "文件",
+    "sourceBoth": "数据库和文件",
+    "saveToFile": "文件",
+    "saveToDb": "数据库",
     "onePerLine": "{field}（每行一项）",
     "saving": "保存中…",
     "save": "保存配置"

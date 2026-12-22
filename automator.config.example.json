@@ -41,6 +41,7 @@
     "tool": "teams-global(send_chat_message)",
     "dashboardUrl": "http://127.0.0.1:4317"
   },
+  "agents": { "source": "db", "dir": "~/.agents/agents", "saveTo": "db" },
   "mcp": { "enabled": true },
   "telegram": {
     "enabled": false,

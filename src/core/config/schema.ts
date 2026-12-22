@@ -16,6 +16,10 @@ const providerName = z.enum(['copilot', 'claude-code', 'codex', 'opencode', 'pi'
 export const DEFAULT_MAX_INTERACTIVE_SESSIONS = 3;
 export const DEFAULT_INTERACTIVE_IDLE_MINUTES = 30;
 export const DEFAULT_QUESTION_WAIT_MS = 600_000;
+export const DEFAULT_AGENTS_DIR = '~/.agents/agents';
+export const DEFAULT_AGENTS_SOURCE = 'db';
+// `saveTo` only matters for new agents in `both` mode; `db` keeps today's behaviour for anyone who switches on files.
+export const DEFAULT_AGENTS_SAVE_TO = 'db';
 
 const providerSettings = (defaultBin: string, defaultModel = '') =>
   z
@@ -138,6 +142,14 @@ export function createConfigSchema(configDir: string) {
           dashboardUrl: nonEmpty.default('http://127.0.0.1:4317'),
         })
         .optional(),
+      // Where agents come from. Global only: Projects cannot override it (see overrides.ts).
+      agents: z
+        .object({
+          source: z.enum(['db', 'files', 'both']).default(DEFAULT_AGENTS_SOURCE),
+          dir: pathField.prefault(DEFAULT_AGENTS_DIR),
+          saveTo: z.enum(['file', 'db']).default(DEFAULT_AGENTS_SAVE_TO),
+        })
+        .prefault({}),
       // The MCP endpoint of the web app (/api/mcp). On unless switched off.
       mcp: z.object({ enabled: z.boolean().default(true) }).prefault({}),
       // The Telegram bot runs in the worker and is off unless enabled; its token lives in `.env` under `tokenEnv`.

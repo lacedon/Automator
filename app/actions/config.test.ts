@@ -43,6 +43,7 @@ const config = {
     denyTools: [],
   },
   cleanup: { enabled: true, everyDays: 7, retainClosedDays: 30 },
+  agents: { source: 'db', dir: '~/.agents/agents', saveTo: 'db' },
   teams: { chatId: '19:abc@thread.v2', tool: 'teams-global(send_chat_message)', dashboardUrl: 'http://127.0.0.1:4317' },
 };
 

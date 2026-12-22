@@ -498,6 +498,14 @@
   },
   "ConfigForm": {
     "provider": "Provider",
+    "agentsSource": "Agent source",
+    "agentsDir": "Agents folder",
+    "agentsSaveTo": "Save new agents to",
+    "sourceDb": "Database",
+    "sourceFiles": "Files",
+    "sourceBoth": "Database and files",
+    "saveToFile": "File",
+    "saveToDb": "Database",
     "onePerLine": "{field} (one per line)",
     "saving": "Saving…",
     "save": "Save Configuration"
