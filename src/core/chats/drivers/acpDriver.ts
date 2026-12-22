@@ -5,6 +5,8 @@ import type { Config } from '../../config/schema';
 import type { ProviderName, RunError } from '../../domain/types';
 import { copilotAuthEnvNames } from '../../runs/childProcess';
 import type { ProviderExit } from '../../runs/providerLauncher';
+import { startSubAgents } from '../../runs/subagents/launch';
+import type { PreparedSubAgents } from '../../runs/subagents/types';
 import { INTERACTIVE_CAPABILITIES } from '../capabilities';
 import { createJsonRpcPeer, JsonRpcError, JsonRpcTimeoutError } from './jsonRpc';
 import {
@@ -119,7 +121,29 @@ export function createAcpDriver(
         tools: options.tools,
         secretEnvNames: [...secretEnvNames],
       });
-      return new AcpSession(provider, command, secrets, options, timings);
+      const sub = startSubAgents(options.subAgents, {
+        provider,
+        mode: 'interactive',
+        logPath: options.logPath,
+        denyTools: options.tools.denyTools,
+        model: options.model,
+        bin: command.bin,
+        env: options.env,
+        secrets,
+      });
+      try {
+        return new AcpSession(
+          provider,
+          command,
+          secrets,
+          sub === null ? options : { ...options, env: { ...options.env, ...sub.env } },
+          timings,
+          sub,
+        );
+      } catch (error) {
+        sub?.cleanup();
+        throw error;
+      }
     },
   };
 }
@@ -159,6 +183,7 @@ class AcpSession implements SessionHandle {
     secrets: Secrets,
     private readonly options: SessionStartOptions,
     timings: DriverTimings,
+    private readonly sub: PreparedSubAgents | null = null,
   ) {
     const input = new PassThrough();
     this.requestTimeoutMs = timings.requestTimeoutMs ?? HANDSHAKE_REQUEST_TIMEOUT_MS;
@@ -178,6 +203,8 @@ class AcpSession implements SessionHandle {
     this.pid = this.proc.child.pid;
     this.peer = createJsonRpcPeer(input, this.proc.child.stdin ?? new PassThrough(), (line) => this.proc.log(line));
     this.exited = this.proc.exited.then((exit) => {
+      // Stop, idle stop and crash all end here: the process is gone, so its sub-agent files are too.
+      this.sub?.cleanup();
       input.end();
       this.onExit(exit);
       return exit;
@@ -204,6 +231,11 @@ class AcpSession implements SessionHandle {
         return { action: 'cancel' };
       });
     }
+  }
+
+  // Claude Code sub-agents travel in the ACP `_meta` of session/new|load (UNVERIFIED against the adapter, spike 3).
+  private meta(): { _meta?: Record<string, unknown> } {
+    return this.sub?.sessionMeta === undefined ? {} : { _meta: this.sub.sessionMeta };
   }
 
   // A handshake request that is never answered kills the process and fails the start instead of hanging it.
@@ -249,7 +281,7 @@ class AcpSession implements SessionHandle {
           });
         }
         try {
-          await this.call('session/load', { sessionId: resumeId, cwd: this.options.cwd, mcpServers });
+          await this.call('session/load', { sessionId: resumeId, cwd: this.options.cwd, mcpServers, ...this.meta() });
         } catch (error) {
           if (this.peer.closedNow() || error instanceof DriverError) throw error;
           const detail =
@@ -261,7 +293,7 @@ class AcpSession implements SessionHandle {
         }
         sessionId = resumeId;
       } else {
-        const created = await this.call<Rec>('session/new', { cwd: this.options.cwd, mcpServers });
+        const created = await this.call<Rec>('session/new', { cwd: this.options.cwd, mcpServers, ...this.meta() });
         const id = str(created.sessionId);
         if (id === undefined) {
           throw new DriverError({ code: 'PROVIDER_ERROR', message: 'The provider did not return a session id.' });

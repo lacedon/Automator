@@ -5,6 +5,7 @@ import type { ProviderExit, ProviderLauncher, ProviderStartOptions } from './pro
 import { spawnChild } from './childProcess';
 import { createLiveTranscript, lineSplitter, reportLiveFailure } from './liveTranscript';
 import { failedProcess } from './providerLauncher';
+import { startSubAgents } from './subagents/launch';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -109,6 +110,16 @@ export function createClaudeCodeLauncher(baseConfig: Config, baseSecrets: Secret
         });
       }
 
+      const sub = startSubAgents(startOptions.subAgents, {
+        provider: 'claude-code',
+        mode: 'one-shot',
+        logPath: startOptions.logPath,
+        denyTools: config.runs.denyTools,
+        model: startOptions.model,
+        bin: providerConfig.bin,
+        env: startOptions.env,
+        secrets,
+      });
       const args = [
         '-p',
         startOptions.prompt,
@@ -120,24 +131,32 @@ export function createClaudeCodeLauncher(baseConfig: Config, baseSecrets: Secret
         '--permission-mode',
         'bypassPermissions',
         ...(startOptions.sessionId === undefined ? [] : ['--resume', startOptions.sessionId]),
+        ...(sub?.args ?? []),
       ];
       const stdout: Buffer[] = [];
       const live = createLiveTranscript(startOptions.transcriptPath);
       const splitter = lineSplitter(createStreamParser(live.append).line);
       const stderr: Buffer[] = [];
-      const child = spawnChild(providerConfig.bin, args, {
-        cwd: startOptions.cwd,
-        env: startOptions.env,
-        secrets,
-        logPath: startOptions.logPath,
-        onStdout: (chunk) => {
-          stdout.push(chunk);
-          splitter.push(chunk);
-        },
-        onStderr: (chunk) => stderr.push(chunk),
-      });
+      let child;
+      try {
+        child = spawnChild(providerConfig.bin, args, {
+          cwd: startOptions.cwd,
+          env: sub === null ? startOptions.env : { ...startOptions.env, ...sub.env },
+          secrets,
+          logPath: startOptions.logPath,
+          onStdout: (chunk) => {
+            stdout.push(chunk);
+            splitter.push(chunk);
+          },
+          onStderr: (chunk) => stderr.push(chunk),
+        });
+      } catch (error) {
+        sub?.cleanup();
+        throw error;
+      }
       let normalized: ReturnType<typeof normalizeStream> = { sessionId: null, transcript: '' };
       const exited = child.exited.then((exit) => {
+        sub?.cleanup();
         splitter.end();
         const output = Buffer.concat(stdout).toString('utf8');
         normalized = normalizeStream(output);

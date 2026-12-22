@@ -6,6 +6,7 @@ import type { ProviderExit, ProviderLauncher, ProviderStartOptions } from './pro
 import { spawnChild } from './childProcess';
 import { createLiveTranscript, lineSplitter, reportLiveFailure } from './liveTranscript';
 import { failedProcess } from './providerLauncher';
+import { startSubAgents } from './subagents/launch';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -106,6 +107,19 @@ export function createCodexLauncher(baseConfig: Config, baseSecrets: Secrets): P
           message: `Model "${startOptions.model}" is not configured for codex.`,
         });
       }
+
+      // Documented limitation (SUB_AGENT_SUPPORT): no per-process sub-agent mechanism, so this only logs the note.
+      // Once Codex is supported, use sub.args / sub.env like the Claude Code launcher and clean up on exit.
+      startSubAgents(startOptions.subAgents, {
+        provider: 'codex',
+        mode: 'one-shot',
+        logPath: startOptions.logPath,
+        denyTools: config.runs.denyTools,
+        model: startOptions.model,
+        bin: codexConfig.bin,
+        env: startOptions.env,
+        secrets,
+      })?.cleanup();
 
       // Codex needs a narrow grant to write Automator's Run files outside the Repository.
       const runArtifactsDir = path.dirname(startOptions.transcriptPath);
