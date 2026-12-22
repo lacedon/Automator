@@ -2,6 +2,7 @@ import type { Env, Secrets } from '../../config/load';
 import type { Config } from '../../config/schema';
 import type { ProviderName, RunError } from '../../domain/types';
 import type { ProviderExit } from '../../runs/providerLauncher';
+import type { SubAgentLaunch } from '../../runs/subagents/types';
 
 // Session drivers keep one provider process alive across the turns of an Interactive Chat. They live next to the
 // one-shot ProviderLauncher and never replace it.
@@ -33,6 +34,9 @@ export type SessionStartOptions = {
   scope?: { config: Config; secrets: Secrets };
   // pi keeps its session files here (the Data Dir), not in the user's pi directory.
   sessionDir?: string;
+  // Sub-agents to expose natively to this session process; undefined keeps the start exactly as before. The driver
+  // materializes them for the process and removes them when it exits (stop, idle stop, crash).
+  subAgents?: SubAgentLaunch;
 };
 
 export type QuestionAnswer = { kind: 'answer'; text: string } | { kind: 'timeout'; text: string } | { kind: 'cancel' };

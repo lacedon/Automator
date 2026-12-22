@@ -1,6 +1,7 @@
 import type { Env, Secrets } from '../config/load';
 import type { Config } from '../config/schema';
 import type { ProviderName, RunError } from '../domain/types';
+import type { SubAgentLaunch } from './subagents/types';
 
 export type ProviderExit = { code: number | null; signal: string | null; error?: RunError };
 
@@ -22,6 +23,8 @@ export type ProviderStartOptions = {
   tools?: { allowAll: boolean; allowed: string[]; blocked: string[] };
   // Effective settings of the Repository's Project; the launcher's own config is used when absent.
   scope?: { config: Config; secrets: Secrets };
+  // Sub-agents to expose natively to the provider for this Run; undefined keeps the launch exactly as before.
+  subAgents?: SubAgentLaunch;
 };
 
 export interface ProviderLauncher {

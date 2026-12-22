@@ -121,6 +121,20 @@ describe('recoverInterruptedRuns', () => {
     expect(fs.existsSync(path.dirname(copy))).toBe(false);
   });
 
+  test('sweeps orphaned sub-agent materializations of Runs and Chats (AC43)', async () => {
+    const s = setup();
+    const runId = insertRunning(s.db, null, s.clock.now());
+    const runSub = path.join(s.dataDir.ensureRunDir(runId), 'subagents');
+    fs.mkdirSync(runSub);
+    const chatSub = path.join(s.dataDir.root, 'chat-subagents', '3-abc');
+    fs.mkdirSync(chatSub, { recursive: true });
+
+    await recoverInterruptedRuns(s.deps);
+
+    expect(fs.existsSync(runSub)).toBe(false);
+    expect(fs.existsSync(chatSub)).toBe(false);
+  });
+
   test('kills live process group of leftover row', async () => {
     const s = setup();
     const child = spawn('sleep', ['60'], { detached: true, stdio: 'ignore' });
