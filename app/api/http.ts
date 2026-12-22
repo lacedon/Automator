@@ -30,6 +30,8 @@ function failure(error: AppError): Failure {
       return { status: 400, code: error.code, message: `${error.field}: ${error.message}` };
     case 'INVALID_TARGET':
       return { status: 400, code: error.code, message: error.message };
+    case 'NAME_TAKEN':
+      return { status: 409, code: error.code, message: `An Agent named "${error.name}" already exists` };
     case 'FORBIDDEN':
       return { status: 403, code: error.code, message: 'Permission denied' };
     case 'NOT_FOUND':

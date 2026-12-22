@@ -147,7 +147,7 @@ function startAnswerTurn(
     provider: session.provider,
     model: session.model,
     parentRunId: tip.id,
-    agentId: session.agentId,
+    agent: session.agent,
     chatSessionId: session.id,
     trigger: 'answer',
   });

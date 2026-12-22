@@ -122,7 +122,7 @@ export function fireDueChatTimers(deps: {
       provider: session.provider,
       model: session.model,
       parentRunId: tip.id,
-      agentId: session.agentId,
+      agent: session.agent,
       chatSessionId: id,
       trigger: 'timer',
     });

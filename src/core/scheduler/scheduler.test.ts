@@ -465,7 +465,7 @@ describe('Scheduler.tick', () => {
       repository: 'pages',
       provider: 'pi',
       model: 'm',
-      agentId: null,
+      agent: null,
     });
     const root = Number(
       db
@@ -502,7 +502,7 @@ describe('Scheduler.tick', () => {
       repository: 'pages',
       provider: 'pi',
       model: 'm',
-      agentId: null,
+      agent: null,
     });
     db.prepare(
       `INSERT INTO runs (watch_id, repository, status, trigger, priority, reason, adhoc_prompt, model, provider, queued_at, isolation, chat_session_id)

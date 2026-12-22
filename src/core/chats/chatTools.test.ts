@@ -29,7 +29,7 @@ function setup(questionWaitMs = 600_000) {
     repository: 'pages',
     provider: 'pi',
     model: 'm',
-    agentId: null,
+    agent: null,
   });
   t.db.prepare('UPDATE chat_sessions SET mcp_nonce = ? WHERE id = ?').run(NONCE, session.id);
   const runId = Number(

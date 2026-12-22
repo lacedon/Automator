@@ -30,7 +30,7 @@ export interface Watch {
   instructions: string | null;
   intervalMs: number | null;
   model: string | null;
-  agentId: number | null;
+  agent: string | null;
   initialReview: InitialReview | null;
   mrSourceBranch: string | null;
   cursor: Cursor | null;
@@ -79,7 +79,7 @@ export interface ChatSession {
   repository: string;
   provider: ProviderName;
   model: string;
-  agentId: number | null;
+  agent: string | null;
   providerSessionId: string | null;
   createdAt: number;
   lastActivityAt: number;
@@ -114,7 +114,7 @@ export interface Run {
   chatSessionId: number | null;
   reviewUnresolved: boolean;
   model: string;
-  agentId: number | null;
+  agent: string | null;
   queuedAt: number;
   startedAt: number | null;
   endedAt: number | null;
@@ -138,6 +138,7 @@ export interface Agent {
   id: number;
   name: string;
   instructions: string;
+  description: string;
   allowAllTools: boolean;
   allowedTools: string[];
   blockedTools: string[];
@@ -148,7 +149,7 @@ export interface Agent {
 export interface AgentAssignment {
   repository: string | null;
   workflowType: WorkflowType;
-  agentId: number | null;
+  agent: string | null;
 }
 
 export interface OperationTemplate {

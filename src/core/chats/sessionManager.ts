@@ -528,7 +528,7 @@ export class ChatSessionManager {
         const now = this.deps.clock.now();
         const inserted = db
           .prepare(
-            `INSERT INTO runs (watch_id, repository, status, trigger, priority, reason, adhoc_prompt, provider, model, parent_run_id, queued_at, started_at, workflow_type, agent_id, chat_session_id, isolation, owner_user_id)
+            `INSERT INTO runs (watch_id, repository, status, trigger, priority, reason, adhoc_prompt, provider, model, parent_run_id, queued_at, started_at, workflow_type, agent, chat_session_id, isolation, owner_user_id)
              VALUES (NULL, ?, 'running', 'agent', 0, 'agent', NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'copy', (SELECT owner_user_id FROM runs WHERE id = ?)) RETURNING *`,
           )
           .get(
@@ -539,7 +539,7 @@ export class ChatSessionManager {
             now,
             now,
             parent.workflowType,
-            session.agentId,
+            session.agent,
             live.id,
             parentId,
           );

@@ -196,7 +196,7 @@ describe('runCli', () => {
     const core = setup({ legacyRepo: true });
     const source = legacyPromptSource(core);
     const originalAgents = core.agents.listAgents();
-    core.agents.assign('inspire-mbdp-pages', 'jira-watch', originalAgents[0]!.id);
+    core.agents.assign('inspire-mbdp-pages', 'jira-watch', originalAgents[0]!.name);
 
     const r = await cliWith(
       core,
@@ -210,7 +210,7 @@ describe('runCli', () => {
     expect(core.agents.listAgents()).toEqual(originalAgents);
     expect(
       core.agents.listAssignments().filter((assignment) => assignment.repository === 'inspire-mbdp-pages'),
-    ).toEqual([{ repository: 'inspire-mbdp-pages', workflowType: 'jira-watch', agentId: originalAgents[0]!.id }]);
+    ).toEqual([{ repository: 'inspire-mbdp-pages', workflowType: 'jira-watch', agent: originalAgents[0]!.name }]);
     expect(
       core.db.prepare("SELECT 1 FROM meta WHERE key = 'legacy_agent_prompts_imported:inspire-mbdp-pages'").get(),
     ).toBeUndefined();
@@ -239,14 +239,16 @@ describe('runCli', () => {
         .slice(-3)
         .map((agent) => [agent.name, agent.instructions]),
     ).toEqual([
-      ['inspire-mbdp-pages / MR Watch', 'Private MR prompt sentinel.'],
-      ['inspire-mbdp-pages / Jira Watch', 'Private Jira prompt sentinel.'],
-      ['inspire-mbdp-pages / Ticket Ad-hoc', 'Private ad-hoc prompt sentinel.'],
+      ['inspire-mbdp-pages-mrWatch', 'Private MR prompt sentinel.'],
+      ['inspire-mbdp-pages-jiraWatch', 'Private Jira prompt sentinel.'],
+      ['inspire-mbdp-pages-ticketAd-hoc', 'Private ad-hoc prompt sentinel.'],
     ]);
-    expect(core.agents.resolve('inspire-mbdp-pages', 'mr-watch').agent?.name).toBe('inspire-mbdp-pages / MR Watch');
-    expect(core.agents.resolve('inspire-mbdp-pages', 'jira-watch').agent?.name).toBe('inspire-mbdp-pages / Jira Watch');
+    // The importer only writes valid Agent names (AC38).
+    expect(core.agents.listAgents().every((agent) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(agent.name))).toBe(true);
+    expect(core.agents.resolve('inspire-mbdp-pages', 'mr-watch').agent?.name).toBe('inspire-mbdp-pages-mrWatch');
+    expect(core.agents.resolve('inspire-mbdp-pages', 'jira-watch').agent?.name).toBe('inspire-mbdp-pages-jiraWatch');
     expect(core.agents.resolve('inspire-mbdp-pages', 'ticket-adhoc').agent?.name).toBe(
-      'inspire-mbdp-pages / Ticket Ad-hoc',
+      'inspire-mbdp-pages-ticketAd-hoc',
     );
     expect(
       core.agents.listAssignments().filter((assignment) => assignment.repository === 'inspire-mbdp-pages'),
@@ -498,7 +500,7 @@ describe('runCli', () => {
     function chatSetup(core: Core) {
       const configFile = path.join(core.config.configDir, 'automator.config.json');
       fs.writeFileSync(configFile, JSON.stringify({ dataDir: core.config.dataDir, repositories: {}, gitlab: {} }));
-      const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+      const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
       core.db.prepare('UPDATE chat_sessions SET mcp_nonce = ? WHERE id = ?').run('ab12', session.id);
       const runId = Number(
         core.db

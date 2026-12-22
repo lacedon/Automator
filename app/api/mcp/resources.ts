@@ -52,7 +52,7 @@ function repositoryDetail(ctx: Context, name: string) {
   const defaultAgent = (workflowType: WorkflowType) => {
     const of = (scope: string | null) =>
       assignments.find((a) => a.repository === scope && a.workflowType === workflowType);
-    return (of(repository.name) ?? of(null))?.agentId ?? null;
+    return (of(repository.name) ?? of(null))?.agent ?? null;
   };
   return {
     ...repositoryItem(ctx, repository),
@@ -127,9 +127,9 @@ export const RESOURCES: ResourceDefinition[] = [
     name: 'agents',
     path: ['agents'],
     query: ['cursor'],
-    description: 'Agents an Automation can use (agentId).',
+    description: 'Agents an Automation can use (agent: the name).',
     read(ctx, _vars, query) {
-      const agents = ctx.core.agents.listAgents().map(({ id, name }) => ({ id, name }));
+      const agents = ctx.core.agents.listAgents().map(({ name, description }) => ({ name, description }));
       return paginate(agents, query.cursor);
     },
   },

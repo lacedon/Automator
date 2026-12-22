@@ -39,6 +39,8 @@ export function failureOf(ctx: Context, error: AppError): McpFailure {
       return new McpFailure('INVALID_STATE', `Cannot ${error.action} while ${error.state}`);
     case 'JIRA_DISABLED':
       return new McpFailure('JIRA_DISABLED', 'Jira checking is disabled for this Repository');
+    case 'NAME_TAKEN':
+      return new McpFailure('NAME_TAKEN', `An Agent named "${error.name}" already exists`, 'name');
     case 'FORBIDDEN':
       return new McpFailure('FORBIDDEN', 'Permission denied');
     case 'RUN_IN_PROGRESS':
@@ -92,7 +94,7 @@ const createAutomation = tool({
     name: z.string().optional(),
     interval: z.string().optional().describe('Check interval, such as 30m or 2h'),
     model: z.string().optional(),
-    agentId: z.number().int().positive().optional(),
+    agent: z.string().optional().describe('Agent name from automator://agents'),
     initialReview: initialReview.optional().describe('How comments that already exist are handled'),
   }),
   run(ctx, { interval, ...input }) {
@@ -224,6 +226,12 @@ function parse(schema: z.ZodType, args: unknown): unknown {
   if (parsed.success) return parsed.data;
   const issue = parsed.error.issues[0]!;
   const field = issue.code === 'unrecognized_keys' ? issue.keys[0]! : issue.path.join('.');
+  if (field === 'agentId') {
+    throw invalidInput(
+      field,
+      'agentId is no longer supported: pass the Agent name as "agent" (see automator://agents)',
+    );
+  }
   throw invalidInput(field, `${field}: ${issue.message}`);
 }
 

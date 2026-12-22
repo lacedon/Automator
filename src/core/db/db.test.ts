@@ -129,7 +129,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(oldRunId))).toMatchObject({
       id: oldRunId,
       provider: 'copilot',
@@ -184,7 +184,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     expect(db.prepare('SELECT chat_session_id FROM runs WHERE id = ?').get(runId)).toEqual({ chat_session_id: null });
     expect(toRun(db.prepare('SELECT * FROM runs WHERE id = ?').get(runId)).chatSessionId).toBeNull();
     expect(db.pragma('foreign_key_check')).toEqual([]);
@@ -209,7 +209,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of [
       'mcp_nonce',
@@ -262,7 +262,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(session) as Record<string, unknown>;
     for (const column of ['timer_fire_at', 'timer_message', 'timer_created_at']) {
       expect(row).toHaveProperty(column, null);
@@ -312,7 +312,7 @@ describe('db', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     expect(db.prepare('SELECT id, owner_user_id, chat_session_id, parent_run_id FROM runs ORDER BY id').all()).toEqual(
       before,
     );
@@ -398,7 +398,7 @@ describe('db', () => {
       repository: 'pages',
       provider: 'pi',
       model: 'm',
-      agentId: null,
+      agent: null,
       providerSessionId: null,
       createdAt: T,
       lastActivityAt: T,
@@ -425,10 +425,10 @@ describe('db', () => {
 
   test('migrate is idempotent and sets user_version 23', () => {
     const db = setup();
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     migrate(db);
     migrate(db);
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(33);
     expect(db.pragma('table_info(repositories)')).toEqual([
       expect.objectContaining({ name: 'name' }),
       expect.objectContaining({ name: 'folder' }),
@@ -450,6 +450,7 @@ describe('db', () => {
       expect.objectContaining({ name: 'allow_all_tools' }),
       expect.objectContaining({ name: 'allowed_tools' }),
       expect.objectContaining({ name: 'blocked_tools' }),
+      expect.objectContaining({ name: 'description' }),
     ]);
     const tables = db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
@@ -457,6 +458,7 @@ describe('db', () => {
       .all();
     expect(tables).toEqual([
       'agent_assignments',
+      'agent_renames',
       'agents',
       'api_tokens',
       'app_settings',
@@ -490,17 +492,24 @@ describe('db', () => {
       .prepare(
         `SELECT assignment.workflow_type AS workflowType, agent.name, agent.instructions
          FROM agent_assignments AS assignment
-         JOIN agents AS agent ON agent.id = assignment.agent_id
+         JOIN agents AS agent ON agent.name = assignment.agent
          WHERE assignment.repository IS NULL ORDER BY assignment.workflow_type`,
       )
       .all();
     expect(defaults).toEqual(
       [...workflowTypes].sort().map((workflowType) => ({
         workflowType,
-        name: 'Default',
+        name: expect.stringMatching(/^default(-\d)?$/),
         instructions: '',
       })),
     );
+    expect(db.prepare('SELECT name FROM agents ORDER BY id').pluck().all()).toEqual([
+      'default',
+      'default-2',
+      'default-3',
+      'default-4',
+      'default-5',
+    ]);
     expect(db.prepare('SELECT COUNT(*) FROM agents').pluck().get()).toBe(workflowTypes.length);
     expect(db.prepare('SELECT workflow_type FROM operation_templates ORDER BY workflow_type').pluck().all()).toEqual(
       [],
@@ -509,19 +518,19 @@ describe('db', () => {
 
   test('assignment slots are unique and a null repository Agent is an explicit override', () => {
     const db = setup();
-    const agentId = db
-      .prepare("SELECT agent_id FROM agent_assignments WHERE repository IS NULL AND workflow_type = 'mr-watch'")
+    const agentName = db
+      .prepare("SELECT agent FROM agent_assignments WHERE repository IS NULL AND workflow_type = 'mr-watch'")
       .pluck()
-      .get() as number;
+      .get() as string;
     const insertAssignment = db.prepare(
-      'INSERT INTO agent_assignments (repository, workflow_type, agent_id) VALUES (?, ?, ?)',
+      'INSERT INTO agent_assignments (repository, workflow_type, agent) VALUES (?, ?, ?)',
     );
-    expect(constraintCode(() => insertAssignment.run(null, 'mr-watch', agentId))).toBe('SQLITE_CONSTRAINT_UNIQUE');
+    expect(constraintCode(() => insertAssignment.run(null, 'mr-watch', agentName))).toBe('SQLITE_CONSTRAINT_UNIQUE');
     expect(() => insertAssignment.run('pages', 'mr-watch', null)).not.toThrow();
-    expect(constraintCode(() => insertAssignment.run('pages', 'mr-watch', agentId))).toBe('SQLITE_CONSTRAINT_UNIQUE');
+    expect(constraintCode(() => insertAssignment.run('pages', 'mr-watch', agentName))).toBe('SQLITE_CONSTRAINT_UNIQUE');
     expect(
       db
-        .prepare("SELECT agent_id FROM agent_assignments WHERE repository = 'pages' AND workflow_type = 'mr-watch'")
+        .prepare("SELECT agent FROM agent_assignments WHERE repository = 'pages' AND workflow_type = 'mr-watch'")
         .pluck()
         .get(),
     ).toBeNull();
@@ -557,9 +566,12 @@ describe('db', () => {
       .prepare('SELECT repository, workflow_type, agent_id FROM agent_assignments ORDER BY repository, workflow_type')
       .all();
 
-    migrate(db);
+    for (const { version, sql } of migrations.filter(({ version }) => version === 5)) {
+      db.exec(sql);
+      db.pragma(`user_version = ${version}`);
+    }
 
-    expect(db.pragma('user_version', { simple: true })).toBe(31);
+    expect(db.pragma('user_version', { simple: true })).toBe(5);
     expect(db.pragma('table_info(agents)')).not.toContainEqual(expect.objectContaining({ name: 'workflow_type' }));
     expect(db.prepare('SELECT id, name, instructions, created_at, updated_at FROM agents ORDER BY id').all()).toEqual(
       agentsBefore,
