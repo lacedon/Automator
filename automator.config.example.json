@@ -41,6 +41,7 @@
     "tool": "teams-global(send_chat_message)",
     "dashboardUrl": "http://127.0.0.1:4317"
   },
+  "mcp": { "enabled": true },
   "telegram": {
     "enabled": false,
     "tokenEnv": "AUTOMATOR_TELEGRAM_BOT_TOKEN",

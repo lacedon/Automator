@@ -88,3 +88,6 @@ _Avoid_: Notifier (that is the Teams message sent for Needs you)
 
 **Telegram link**:
 The stored tie between one Telegram account (and its private chat) and an Automator user. It ends on `/logout`, or when the access token it was created with is revoked, regenerated or expires, or the user is disabled.
+
+**MCP server**:
+The web app's endpoint (`/api/mcp`) through which an outside AI agent reads resources and manages Automations with a User's access token, optionally limited to Projects. Distinct from the internal server that gives an Interactive Chat its `ask_user` tool.

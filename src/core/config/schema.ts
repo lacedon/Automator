@@ -138,6 +138,8 @@ export function createConfigSchema(configDir: string) {
           dashboardUrl: nonEmpty.default('http://127.0.0.1:4317'),
         })
         .optional(),
+      // The MCP endpoint of the web app (/api/mcp). On unless switched off.
+      mcp: z.object({ enabled: z.boolean().default(true) }).prefault({}),
       // The Telegram bot runs in the worker and is off unless enabled; its token lives in `.env` under `tokenEnv`.
       telegram: z
         .object({
