@@ -1,0 +1,106 @@
+import type { Context } from './context';
+import { invalidInput, notFound } from './errors';
+import { paginate } from './paging';
+import { hidePaths } from './paths';
+
+const SCHEME = 'automator://';
+
+export const uriOf = (...segments: (string | number)[]): string =>
+  SCHEME + segments.map((segment) => encodeURIComponent(segment)).join('/');
+
+type Query = Partial<Record<string, string>>;
+
+export type ResourceDefinition = {
+  name: string;
+  // Path segments; one starting with ':' is a variable.
+  path: string[];
+  // Query parameters it accepts, all optional and in any order.
+  query: string[];
+  description: string;
+  read(ctx: Context, vars: Record<string, string>, query: Query): unknown;
+};
+
+function projects(ctx: Context, query: Query) {
+  return paginate(
+    ctx.projects().map(({ id, name, repositories }) => ({
+      id,
+      name,
+      repositories: repositories.filter((repository) => ctx.sees(repository)),
+    })),
+    query.cursor,
+  );
+}
+
+function repositoryItem(ctx: Context, repository: ReturnType<Context['repositories']>[number]) {
+  const { core } = ctx;
+  const projectId = core.access.projectOfRepository(repository.name);
+  return {
+    uri: uriOf('repositories', repository.name),
+    name: repository.name,
+    project: projectId === null ? null : (core.projects.get(projectId)?.name ?? null),
+    connections: { gitlab: repository.gitlab, github: repository.github, jira: repository.jira },
+    problems: core.repositories.status(repository.name).map((problem) => hidePaths(core, problem)),
+  };
+}
+
+export const RESOURCES: ResourceDefinition[] = [
+  {
+    name: 'projects',
+    path: ['projects'],
+    query: ['cursor'],
+    description: 'Projects you can see, with their Repositories.',
+    read: (ctx, _vars, query) => projects(ctx, query),
+  },
+  {
+    name: 'repositories',
+    path: ['repositories'],
+    query: ['cursor'],
+    description: 'Repositories an Automation can be created in.',
+    read(ctx, _vars, query) {
+      const page = paginate(ctx.repositories(), query.cursor);
+      return { ...page, items: page.items.map((repository) => repositoryItem(ctx, repository)) };
+    },
+  },
+];
+
+export const isStatic = (resource: ResourceDefinition) => resource.path.every((segment) => !segment.startsWith(':'));
+
+export function bareUri(resource: ResourceDefinition): string {
+  return SCHEME + resource.path.map((s) => (s.startsWith(':') ? `{${s.slice(1)}}` : s)).join('/');
+}
+
+export const templateUri = (resource: ResourceDefinition): string =>
+  bareUri(resource) + (resource.query.length === 0 ? '' : `{?${resource.query.join(',')}}`);
+
+function decode(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw notFound('Resource not found');
+  }
+}
+
+// The SDK's own {?...} templates require every variable in order, so URIs are matched here.
+export function readResource(ctx: Context, uri: string): unknown {
+  const separator = uri.indexOf('?');
+  const location = separator === -1 ? uri : uri.slice(0, separator);
+  const segments = location.startsWith(SCHEME) ? location.slice(SCHEME.length).split('/') : [];
+  const resource = RESOURCES.find(
+    ({ path }) =>
+      path.length === segments.length &&
+      path.every((part, i) => (part.startsWith(':') ? segments[i] !== '' : part === segments[i])),
+  );
+  if (resource === undefined) throw notFound('Resource not found');
+
+  const query: Query = {};
+  for (const [key, value] of new URLSearchParams(separator === -1 ? '' : uri.slice(separator + 1))) {
+    if (!resource.query.includes(key) || query[key] !== undefined) {
+      throw invalidInput(key, `Unexpected query parameter "${key}"`);
+    }
+    query[key] = value;
+  }
+  const vars = Object.fromEntries(
+    resource.path.flatMap((part, i) => (part.startsWith(':') ? [[part.slice(1), decode(segments[i]!)]] : [])),
+  );
+  return resource.read(ctx, vars, query);
+}
