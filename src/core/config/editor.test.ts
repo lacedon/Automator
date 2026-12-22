@@ -44,6 +44,14 @@ function unchangedAfterFailure(file: string, operation: () => void): void {
   expect(fs.readFileSync(file, 'utf8')).toBe(before);
 }
 
+test('saving settings keeps the mcp block', () => {
+  const { file } = writeConfig({ ...config, mcp: { enabled: false } });
+
+  writeEditableConfig(file, readEditableConfig(file));
+
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).mcp).toEqual({ enabled: false });
+});
+
 describe('readEditableConfig', () => {
   test('legacy config exposes defaults for every provider', () => {
     const { file } = writeConfig(config);

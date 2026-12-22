@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { authenticate } from './app/api/mcp/auth';
 import { getCore } from './app/lib/core';
 import { SESSION_COOKIE, hasAuthorization, userForAuthorization } from './app/lib/session';
 
@@ -9,6 +10,11 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const isPublic = PUBLIC_PATHS.includes(pathname) || pathname.startsWith('/_next/static/');
   const header = request.headers.get('authorization');
+  if (pathname === '/api/mcp') {
+    const authentication = authenticate(header);
+    if (!authentication.ok) return authentication.response;
+    return allow();
+  }
   const user = hasAuthorization(header)
     ? userForAuthorization(header)
     : getCore().users.userForSession(request.cookies.get(SESSION_COOKIE)?.value);
@@ -36,6 +42,10 @@ export function proxy(request: NextRequest) {
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' },
     });
   }
+  return allow();
+}
+
+function allow() {
   const response = NextResponse.next();
   response.headers.set('X-Content-Type-Options', 'nosniff');
   return response;
