@@ -31,7 +31,8 @@ async function handle(request: Request): Promise<Response> {
     return response;
   }
   const ctx = context;
-  return createMcpHandler(() => createServer(ctx)).fetch(request);
+  // No subscriptions: they would hold a connection open for as long as the client likes.
+  return createMcpHandler(() => createServer(ctx), { maxSubscriptions: 0 }).fetch(request);
 }
 
 export const GET = handle;
