@@ -96,7 +96,7 @@ With MCP enabled, `GET` and `DELETE` answer 405 (stateless).
 
 ## Contracts
 
-`?` means the field may be absent in input, `| null` that it may be null. Types: `Time` is an ISO 8601 UTC string; `Duration` is a number and a unit (`45s`, `30m`, `2h`, `1d`); `Kind` is `mr | jira | free` (`mr` also covers GitHub PRs); `State` is `active | paused | needs_you | closed`; `Outcome` is `nothing | acted | needs-you | done`; `InitialReview` is `baseline-only | unresolved`.
+`?` means the field may be absent in input, `| null` that it may be null. Types: `Time` is an ISO 8601 UTC string; `Duration` is a number and a unit (`45s`, `30m`, `2h`, `1d`), at most 365 days; `Kind` is `mr | jira | free` (`mr` also covers GitHub PRs); `State` is `active | paused | needs_you | closed`; `Outcome` is `nothing | acted | needs-you | done`; `InitialReview` is `baseline-only | unresolved`.
 
 ### Resource payloads
 
