@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
-import type { WorkflowType } from '@core/index';
+import { agentsConfig, SUB_AGENT_SUPPORT, type WorkflowType } from '@core/index';
 import { AgentSettings } from '../../components/AgentSettings';
+import { SubAgentSupport } from '../../components/SubAgentSupport';
 import { getCore } from '../../lib/core';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export default async function AgentSettingsPage() {
       <h1 className="page-title">{t('title')}</h1>
       <p className="muted">{t('intro')}</p>
       <AgentSettings
-        agents={core.agents.listAgents()}
+        agents={core.agents.list()}
         assignments={core.agents.listAssignments()}
         templates={templates}
         repositories={core.repositories.list().map((repository) => ({
@@ -34,7 +35,10 @@ export default async function AgentSettingsPage() {
           status: core.repositories.status(repository.name),
         }))}
         workflows={WORKFLOWS}
+        mode={agentsConfig(core.configs.forRepository(null)).source}
+        problems={core.agents.problems()}
       />
+      <SubAgentSupport support={SUB_AGENT_SUPPORT} />
     </>
   );
 }

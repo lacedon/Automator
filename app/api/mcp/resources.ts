@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { formatDuration, type WorkflowType } from '@core/index';
 import { automationDetail, automationList, needsYouList } from './automations';
 import type { Context } from './context';
@@ -52,7 +53,7 @@ function repositoryDetail(ctx: Context, name: string) {
   const defaultAgent = (workflowType: WorkflowType) => {
     const of = (scope: string | null) =>
       assignments.find((a) => a.repository === scope && a.workflowType === workflowType);
-    return (of(repository.name) ?? of(null))?.agentId ?? null;
+    return (of(repository.name) ?? of(null))?.agent ?? null;
   };
   return {
     ...repositoryItem(ctx, repository),
@@ -127,10 +128,22 @@ export const RESOURCES: ResourceDefinition[] = [
     name: 'agents',
     path: ['agents'],
     query: ['cursor'],
-    description: 'Agents an Automation can use (agentId).',
+    description:
+      'Agents an Automation can use (agent: the name), and the files of the agents folder that are invalid or duplicated.',
     read(ctx, _vars, query) {
-      const agents = ctx.core.agents.listAgents().map(({ id, name }) => ({ id, name }));
-      return paginate(agents, query.cursor);
+      const agents = ctx.core.agents.selectable().map(({ name, description }) => ({ name, description }));
+      // Files that are not offered, so a caller can tell a missing Agent from a broken one. Paths are shown relative
+      // to the agents folder.
+      const folder = ctx.core.agents.agentsDir();
+      const shown = (file: string) => path.relative(folder, file);
+      const problems = ctx.core.agents
+        .problems()
+        .map((problem) =>
+          problem.kind === 'invalid'
+            ? { kind: problem.kind, path: shown(problem.path), reason: hidePaths(ctx.core, problem.reason) }
+            : { kind: problem.kind, name: problem.name, paths: problem.paths.map(shown) },
+        );
+      return { ...paginate(agents, query.cursor), problems };
     },
   },
   {

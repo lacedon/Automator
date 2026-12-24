@@ -9,6 +9,7 @@ See also:
 - [GLOSSARY.md](./GLOSSARY.md): domain terms (Automation, Run, Repository, …)
 - [ADR 0001: Serialize Runs in configured Repository folders](./docs/adr/0001-serialize-runs-in-configured-repository-folders.md)
 - [ADR 0006: Interactive provider sessions](./docs/adr/0006-interactive-provider-sessions.md)
+- [ADR 0008: Agents as files, identified by name](./docs/adr/0008-agents-as-files-and-names.md)
 - [Architecture and implementation design](./docs/superpowers/specs/2026-10-21-architecture-design.md)
 - [Dashboard UI design](./docs/superpowers/specs/2026-10-21-dashboard-ui-design.md)
 
@@ -194,7 +195,32 @@ npm run check   # type check, lint, dependency rules and Vitest
 | Jira Ticket | Ticket key/URL                      | Look at changes and comments, and reply when the next step is clear |
 | Free-form   | Any URL + **required** instructions | Follow the Automation's instructions                                |
 
-Every Workflow type uses an Agent assigned to its Repository, falling back to the installation default. An optional operation template is shared by that Workflow type. Agent and template instructions live in local SQLite, not tracked prompt files; fixed Automator safeguards always take precedence. An Agent with empty instructions blocks Runs until it is configured. An Agent can also set **Allow all tools** (default on), **Allowed tools** and **Blocked tools** (Copilot tool patterns such as `shell(git push)`, one per line). Unchecking **Allow all tools** replaces `--allow-all-tools` with `--allow-tool` for each allowed entry; blocked entries are added to the global `runs.denyTools`, which always applies. Non-Copilot providers fail with `PROVIDER_CAPABILITY_UNSUPPORTED` for an Agent with custom tool settings. Each Automation can also use a different model. Agents open in modal editors, with an **Open full page** link (`/settings/agents/<id>`) for editing with the full window. Provider selection remains installation-wide in Settings → Configuration.
+Every Workflow type uses an Agent assigned to its Repository, falling back to the installation default. An optional operation template is shared by that Workflow type. Agents live in local SQLite or as markdown files (see [Agents as files](#agents-as-files)); template instructions live in SQLite; fixed Automator safeguards always take precedence. An Agent with empty instructions blocks Runs until it is configured. An Agent can also set **Allow all tools** (default on), **Allowed tools** and **Blocked tools** (Copilot tool patterns such as `shell(git push)`, one per line). Unchecking **Allow all tools** replaces `--allow-all-tools` with `--allow-tool` for each allowed entry; blocked entries are added to the global `runs.denyTools`, which always applies. Non-Copilot providers fail with `PROVIDER_CAPABILITY_UNSUPPORTED` for an Agent with custom tool settings. Each Automation can also use a different model. Agents open in modal editors, with an **Open full page** link (`/settings/agents/<name>`) for editing with the full window. Provider selection remains installation-wide in Settings → Configuration.
+
+### Agents as files
+
+Agents are identified by name (case-insensitive, `^[A-Za-z0-9][A-Za-z0-9._-]*$`). Configure where they come from in `automator.config.json` or Settings → Configuration (global only, not per Project):
+
+| Key             | Values                | Default            | Meaning                                                                                  |
+| --------------- | --------------------- | ------------------ | ---------------------------------------------------------------------------------------- |
+| `agents.source` | `db`, `files`, `both` | `db`               | Where Agents are read from. In `both`, a file shadows a DB Agent of the same name.       |
+| `agents.dir`    | path                  | `~/.agents/agents` | Folder of `*.md` Agent files (`~` expanded, relative paths resolve against `configDir`). |
+| `agents.saveTo` | `file`, `db`          | `db`               | Where new Agents are created in `both`.                                                  |
+
+An Agent file is markdown with optional frontmatter; the body is the instructions. Without a `name`, the file name is used. Other keys (`model`, `capability`, `runtime`) are preserved, not interpreted.
+
+```markdown
+---
+name: tl-planner
+description: One-line purpose
+allowedTools: [Read, Grep]
+blockedTools: [Bash]
+---
+
+Plan the work before any code is written.
+```
+
+A Run naming an Agent that no active source holds fails with `AGENT_NOT_FOUND`. Renaming an Agent in Automator keeps old names working through an alias. Agents are also offered to the provider as sub-agents; Copilot and Codex have a documented no-sub-agents limitation (the Run still starts), and where a provider cannot enforce a sub-agent's tool policy, a warning is logged. Writing to `agents.dir` needs admin rights, and its contents are trusted like DB Agents. See [ADR 0008](./docs/adr/0008-agents-as-files-and-names.md). MCP `create_automation` takes `agent` (a name).
 
 ### Automation states
 

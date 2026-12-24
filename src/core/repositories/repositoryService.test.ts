@@ -124,14 +124,10 @@ describe('RepositoryService', () => {
       db.prepare("INSERT INTO projects (name, created_at) VALUES ('App', 10)").run().lastInsertRowid,
     );
     db.prepare('INSERT INTO project_repositories (repository, project_id) VALUES (?, ?)').run('pages', projectId);
-    const agentId = db
-      .prepare("SELECT id FROM agents WHERE name = 'Default' ORDER BY id LIMIT 1")
-      .pluck()
-      .get() as number;
-    db.prepare('INSERT INTO agent_assignments (repository, workflow_type, agent_id) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO agent_assignments (repository, workflow_type, agent) VALUES (?, ?, ?)').run(
       'pages',
       'mr-watch',
-      agentId,
+      'default',
     );
 
     expect(service.update('pages', input('website'))).toEqual({ ok: true, value: input('website') });
@@ -176,14 +172,10 @@ describe('RepositoryService', () => {
       db.prepare("INSERT INTO projects (name, created_at) VALUES ('App', 10)").run().lastInsertRowid,
     );
     db.prepare('INSERT INTO project_repositories (repository, project_id) VALUES (?, ?)').run('pages', projectId);
-    const agentId = db
-      .prepare("SELECT id FROM agents WHERE name = 'Default' ORDER BY id LIMIT 1")
-      .pluck()
-      .get() as number;
-    db.prepare('INSERT INTO agent_assignments (repository, workflow_type, agent_id) VALUES (?, ?, ?)').run(
+    db.prepare('INSERT INTO agent_assignments (repository, workflow_type, agent) VALUES (?, ?, ?)').run(
       'pages',
       'mr-watch',
-      agentId,
+      'default',
     );
 
     expect(service.delete('pages')).toEqual({ ok: true, value: undefined });

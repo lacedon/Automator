@@ -68,10 +68,23 @@ _Avoid_: Workspace
 Optional free text on a Project or Repository, appended after a `---` rule under `# Project clarifications:` then `# Repository clarifications:` headings at the end of every Automation and Ad-hoc prompt. Blank additions are skipped.
 
 **Agent**:
-A reusable set of instructions selected for a Repository and Workflow type.
+A reusable set of instructions and an optional tool policy, identified by its case-insensitive **name** (`^[A-Za-z0-9][A-Za-z0-9._-]*$`). It is held by an **Agent source**: a markdown **Agent file** or a SQLite row. Automations, Runs, Chats and assignments store the name; a missing name fails the Run with `AGENT_NOT_FOUND`.
+_Avoid_: prompt, persona
 
 **Agent assignment**:
-The selection of one Agent for a Workflow type, either for a specific Repository or as the installation-wide default.
+The selection of one Agent name for a Workflow type, either for a specific Repository or as the installation-wide default. An assignment naming a missing Agent behaves like a cleared one.
+
+**Agent source**:
+Where Agents are read from, set by `agents.source`: `db` (SQLite, the default), `files` (`agents.dir`) or `both`. In `both`, a file Agent shadows a DB Agent of the same name.
+
+**Agent file**:
+A markdown file directly in `agents.dir` (default `~/.agents/agents`, shared with Claude Code, Codex, pi, Copilot and opencode). Optional frontmatter (`name`, `description`, `allowedTools`, `blockedTools`) precedes the body, which is the instructions. Its contents are trusted policy at the same level as DB Agents; writing needs admin rights.
+
+**Sub-agent**:
+An Agent a Run's provider can delegate to by name, exposed natively through a per-process mechanism. If the provider cannot enforce its tool policy, Automator logs a warning and still exposes it.
+
+**Agent alias**:
+An `old -> new` entry in `agent_renames`, recorded when an Agent is renamed or its name normalized, so an old name still resolves to the current Agent. A live Agent holding the old name wins.
 
 **Operation template**:
 Optional shared instructions for a kind of operation, subordinate to an Agent's instructions.

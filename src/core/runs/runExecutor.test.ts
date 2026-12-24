@@ -7,7 +7,9 @@ import { insertWatch, tempDb } from '../../../test/helpers/db';
 import { testRepositories } from '../../../test/helpers/repositories';
 import { resolveSecrets } from '../config/load';
 import type { Config } from '../config/schema';
-import { AgentService } from '../agents/agentService';
+import { AgentRegistry, type RegisteredAgent } from '../agents/agentRegistry';
+import type { AgentInput } from '../agents/agentService';
+import type { AgentsConfig } from '../config/agents';
 import type { Database } from '../db/open';
 import { toRun, toWatch } from '../db/rows';
 import type { NeedsYouEvent, Run, WatchKind, WorkflowType } from '../domain/types';
@@ -47,7 +49,14 @@ type SetupOpts = {
   authorize?: (run: Run) => string | null;
   credentialEnv?: (run: Run) => Record<string, string>;
   chatSessions?: InteractiveTurns;
+  agents?: Partial<AgentsConfig>;
 };
+
+function createAgent(agents: AgentRegistry, input: AgentInput): RegisteredAgent {
+  const result = agents.create(input);
+  if (!result.ok) throw new Error(JSON.stringify(result.error));
+  return result.value;
+}
 
 function setup(opts: SetupOpts = {}) {
   const t = tempDb();
@@ -91,7 +100,9 @@ function setup(opts: SetupOpts = {}) {
   });
   const currentBranch = vi.fn(async () => 'feat/x');
   t.db.prepare("UPDATE agents SET instructions = 'Default test Agent instructions.'").run();
-  const agents = new AgentService(t.db);
+  const agentsDir = path.join(path.dirname(t.file), 'agent-files');
+  const agentsConfig: AgentsConfig = { source: 'db', dir: agentsDir, saveTo: 'file', ...opts.agents };
+  const agents = new AgentRegistry({ db: t.db, agentsConfig: () => agentsConfig });
   const executor = new RunExecutor({
     db: t.db,
     agents,
@@ -111,6 +122,7 @@ function setup(opts: SetupOpts = {}) {
   return {
     db: t.db,
     agents,
+    agentsConfig,
     clock,
     config,
     repositories,
@@ -702,8 +714,8 @@ describe('RunExecutor', () => {
 
   test.each(cases)('%s Run resolves its assigned Agent and template', async (_name, type, make) => {
     const s = setup({ config: { jira: { enabled: true } } });
-    const agent = s.agents.createAgent({ name: 'A', instructions: `AGENT-FOR-${type}` });
-    s.agents.assign('pages', type, agent.id);
+    const agent = createAgent(s.agents, { name: 'A', instructions: `AGENT-FOR-${type}` });
+    s.agents.assign('pages', type, agent.name);
     s.agents.setTemplate(type, `TEMPLATE-FOR-${type}`);
     const final = await s.executor.execute(make()(s));
     const prompt = fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8');
@@ -716,24 +728,24 @@ describe('RunExecutor', () => {
   test.each([
     [
       'Watch',
-      (s: ReturnType<typeof setup>, id: number) => {
+      (s: ReturnType<typeof setup>, name: string) => {
         const watchId = addWatch(s.db);
-        s.db.prepare('UPDATE watches SET agent_id = ? WHERE id = ?').run(id, watchId);
+        s.db.prepare('UPDATE watches SET agent = ? WHERE id = ?').run(name, watchId);
         return claim(s.db, s.clock.now(), watchId);
       },
     ],
     [
       'ad-hoc',
-      (s: ReturnType<typeof setup>, id: number) => {
+      (s: ReturnType<typeof setup>, name: string) => {
         const run = claim(s.db, s.clock.now(), null, { workflowType: 'free-adhoc' });
-        s.db.prepare('UPDATE runs SET agent_id = ? WHERE id = ?').run(id, run.id);
-        return { ...run, agentId: id };
+        s.db.prepare('UPDATE runs SET agent = ? WHERE id = ?').run(name, run.id);
+        return { ...run, agent: name };
       },
     ],
   ])('a %s Run uses its chosen Agent instead of the type default', async (_name, make) => {
     const s = setup();
-    const chosen = s.agents.createAgent({ name: 'C', instructions: 'CHOSEN-AGENT' });
-    const final = await s.executor.execute(make(s, chosen.id));
+    const chosen = createAgent(s.agents, { name: 'C', instructions: 'CHOSEN-AGENT' });
+    const final = await s.executor.execute(make(s, chosen.name));
     const prompt = fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8');
     expect(prompt).toContain('CHOSEN-AGENT');
     expect(prompt).not.toContain('Default test Agent instructions.');
@@ -749,8 +761,8 @@ describe('RunExecutor', () => {
 
   test('a follow-up uses the Agent of the inherited workflow type', async () => {
     const s = setup();
-    const agent = s.agents.createAgent({ name: 'T', instructions: 'TICKET-AGENT' });
-    s.agents.assign('pages', 'ticket-adhoc', agent.id);
+    const agent = createAgent(s.agents, { name: 'T', instructions: 'TICKET-AGENT' });
+    s.agents.assign('pages', 'ticket-adhoc', agent.name);
     const parent = claim(s.db, s.clock.now(), null, { workflowType: 'ticket-adhoc' });
     s.db.prepare("UPDATE runs SET status = 'finished' WHERE id = ?").run(parent.id);
     const run = claim(s.db, s.clock.now(), null, {
@@ -767,14 +779,14 @@ describe('RunExecutor', () => {
     [
       'blank',
       (s: ReturnType<typeof setup>) =>
-        s.agents.assign('pages', 'mr-watch', s.agents.createAgent({ name: 'B', instructions: '  \n' }).id),
+        s.agents.assign('pages', 'mr-watch', createAgent(s.agents, { name: 'B', instructions: '  \n' }).name),
     ],
     [
       'blocked',
       (s: ReturnType<typeof setup>) =>
         s.db
           .prepare(
-            "INSERT INTO agent_assignments (repository, workflow_type, agent_id) VALUES ('pages', 'mr-watch', NULL)",
+            "INSERT INTO agent_assignments (repository, workflow_type, agent) VALUES ('pages', 'mr-watch', NULL)",
           )
           .run(),
     ],
@@ -792,6 +804,130 @@ describe('RunExecutor', () => {
     expect(final.error?.message).toContain('"mr-watch"');
     expect(final).toMatchObject({ promptPath: null, transcriptPath: null });
     expect(s.starts).toHaveLength(0);
+  });
+
+  describe('an Agent named by the Automation or Run that no source holds (AC12)', () => {
+    test.each([
+      [
+        'Watch',
+        (s: ReturnType<typeof setup>) => {
+          const watchId = addWatch(s.db);
+          s.db.prepare("UPDATE watches SET agent = 'ghost' WHERE id = ?").run(watchId);
+          return claim(s.db, s.clock.now(), watchId);
+        },
+      ],
+      [
+        'ad-hoc',
+        (s: ReturnType<typeof setup>) => {
+          const run = claim(s.db, s.clock.now(), null, { workflowType: 'free-adhoc' });
+          s.db.prepare("UPDATE runs SET agent = 'ghost' WHERE id = ?").run(run.id);
+          return { ...run, agent: 'ghost' };
+        },
+      ],
+    ])(
+      '%s Run fails with AGENT_NOT_FOUND before any provider starts and does not use assignments',
+      async (_n, make) => {
+        const s = setup();
+        const final = await s.executor.execute(make(s));
+        expect(final.error?.code).toBe('AGENT_NOT_FOUND');
+        expect(final.error?.message).toContain('"ghost"');
+        expect(s.starts).toHaveLength(0);
+      },
+    );
+
+    test('a renamed Agent is found through its alias', async () => {
+      const s = setup();
+      createAgent(s.agents, { name: 'before', instructions: 'ALIASED-AGENT' });
+      s.agents.update('before', { name: 'after', instructions: 'ALIASED-AGENT' });
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('ALIASED-AGENT');
+    });
+  });
+
+  describe('file agents and the Run record (AC10, AC11, AC16)', () => {
+    const putFile = (s: ReturnType<typeof setup>, file: string, text: string) => {
+      fs.mkdirSync(s.agentsConfig.dir, { recursive: true });
+      fs.writeFileSync(path.join(s.agentsConfig.dir, file), text);
+    };
+    const recorded = (s: ReturnType<typeof setup>, runId: number) =>
+      s.db.prepare('SELECT resolved_agent, agent_source, agent_hash FROM runs WHERE id = ?').get(runId);
+
+    test('a Run records the resolved file agent name, source and content hash', async () => {
+      const s = setup({ agents: { source: 'both' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nFILE-AGENT-BODY\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'FILEY' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('FILE-AGENT-BODY');
+      const agent = s.agents.find('filey')!;
+      expect(recorded(s, final.runId)).toEqual({
+        resolved_agent: 'filey',
+        agent_source: 'file',
+        agent_hash: agent.hash,
+      });
+      expect(s.db.prepare('SELECT agent FROM runs WHERE id = ?').pluck().get(final.runId)).toBeNull();
+    });
+
+    test('a Run records a DB agent with source db', async () => {
+      const s = setup();
+      const agent = createAgent(s.agents, { name: 'Dbby', instructions: 'DB-AGENT' });
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'dbby' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(recorded(s, final.runId)).toEqual({ resolved_agent: 'Dbby', agent_source: 'db', agent_hash: agent.hash });
+    });
+
+    test('the Run read model exposes the resolved agent fields', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nBODY\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'filey' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      const run = toRun(s.db.prepare('SELECT * FROM runs WHERE id = ?').get(final.runId));
+      expect(run).toMatchObject({
+        resolvedAgent: 'filey',
+        agentSource: 'file',
+        agentHash: s.agents.find('filey')!.hash,
+      });
+    });
+
+    test('a file agent name is AGENT_NOT_FOUND once the source no longer includes files', async () => {
+      const s = setup({ agents: { source: 'both' } });
+      putFile(s, 'filey.md', '---\nname: filey\n---\nBODY\n');
+      s.agentsConfig.source = 'db';
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'filey' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(final.error?.code).toBe('AGENT_NOT_FOUND');
+      expect(s.starts).toHaveLength(0);
+      expect(recorded(s, final.runId)).toEqual({ resolved_agent: null, agent_source: null, agent_hash: null });
+    });
+
+    test('an empty-body file agent blocks the Run like an empty DB agent', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'empty.md', '---\nname: empty\n---\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'empty' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(final.error?.code).toBe('PROMPT_FAILED');
+      expect(s.starts).toHaveLength(0);
+    });
+
+    test('a renamed file agent is found through its alias when a follow-up runs (AC13)', async () => {
+      const s = setup({ agents: { source: 'files' } });
+      putFile(s, 'before.md', '---\nname: before\n---\nFILE-ALIASED\n');
+      const watchId = addWatch(s.db);
+      s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
+      const saved = s.agents.update('before', { name: 'after', instructions: 'FILE-ALIASED' });
+      expect(saved.ok).toBe(true);
+      // The rename moved the Automation's reference; a stale reference (a queued follow-up) still resolves.
+      s.db.prepare("UPDATE watches SET agent = 'before' WHERE id = ?").run(watchId);
+      const final = await s.executor.execute(claim(s.db, s.clock.now(), watchId));
+      expect(fs.readFileSync(s.dataDir.promptPath(final.runId), 'utf8')).toContain('FILE-ALIASED');
+      expect(recorded(s, final.runId)).toMatchObject({ resolved_agent: 'after', agent_source: 'file' });
+    });
   });
 
   test('spawn failure becomes SPAWN_FAILED error result', async () => {
@@ -1072,6 +1208,50 @@ function interactive(
   };
   return { ...s, calls, turns, sessionId: session.id, turnRun };
 }
+
+describe('sub-agent wiring (AC39-AC43)', () => {
+  test('a one-shot Run hands over every other selectable agent of both sources, with the Run agent policy', async () => {
+    const s = setup({ agents: { source: 'both' } });
+    fs.mkdirSync(s.agentsConfig.dir, { recursive: true });
+    fs.writeFileSync(path.join(s.agentsConfig.dir, 'filey.md'), '---\nname: filey\n---\nFILE\n');
+    createAgent(s.agents, { name: 'Dbby', instructions: 'DB', description: 'A DB agent' });
+    createAgent(s.agents, { name: 'Owner', instructions: 'OWN', allowAllTools: false, allowedTools: ['Read'] });
+    const run = claim(s.db, s.clock.now(), null, { adhocPrompt: 'go' });
+    s.db.prepare("UPDATE runs SET agent = 'Owner' WHERE id = ?").run(run.id);
+    await s.executor.execute(runOf(s.db, run.id));
+    const launch = s.starts[0]!.subAgents!;
+    expect(launch.agents.map((a) => a.name)).toContain('filey');
+    expect(launch.agents.map((a) => a.name)).toContain('Dbby');
+    expect(launch.agents.map((a) => a.name)).not.toContain('Owner');
+    expect(launch.agents.find((a) => a.name === 'filey')!.description).toBe('Automator agent filey');
+    expect(launch.agents.find((a) => a.name === 'Dbby')!.description).toBe('A DB agent');
+    expect(launch.runAgent).toMatchObject({ name: 'Owner', allowAllTools: false, allowedTools: ['Read'] });
+    expect(launch.dir).toBe(path.join(s.dataDir.root, 'runs', String(run.id), 'subagents'));
+  });
+
+  test('without other agents nothing is passed', async () => {
+    const s = setup();
+    s.db.prepare('DELETE FROM agent_assignments').run();
+    const only = s.agents.list();
+    for (const a of only.slice(1)) s.agents.delete(a.name);
+    s.db.prepare("UPDATE agents SET instructions = 'x'").run();
+    const run = claim(s.db, s.clock.now(), null, { adhocPrompt: 'go' });
+    s.db.prepare('UPDATE runs SET agent = ? WHERE id = ?').run(only[0]!.name, run.id);
+    await s.executor.execute(runOf(s.db, run.id));
+    expect(s.starts[0]!.subAgents).toBeUndefined();
+  });
+
+  test('an Interactive Chat turn hands the sources over, not a directory (the session manager owns it)', async () => {
+    const s = interactive();
+    createAgent(s.agents, { name: 'Helper', instructions: 'HELP' });
+    await s.executor.execute(s.turnRun('go'));
+    const source = s.calls[0]!.start.subAgentSource!;
+    expect(source.agents.map((a) => a.name)).toContain('Helper');
+    expect(source.runAgent).not.toBeNull();
+    expect(source.agents.map((a) => a.name)).not.toContain(source.runAgent!.name);
+    expect((s.calls[0]!.start as Record<string, unknown>).subAgents).toBeUndefined();
+  });
+});
 
 describe('Interactive turns', () => {
   test('an interactive turn finishes done with the last agent message as summary and without copilot-result.json', async () => {

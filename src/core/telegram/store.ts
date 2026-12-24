@@ -11,8 +11,17 @@ export interface TelegramLink {
 export type Wizard =
   | { step: 'repository' }
   | { step: 'ticket'; repository: string }
-  | { step: 'options'; repository: string; ticket: string | null; model: string | null; agentId: number | null }
-  | { step: 'prompt'; repository: string; ticket: string | null; model: string | null; agentId: number | null };
+  | {
+      step: 'options';
+      repository: string;
+      ticket: string | null;
+      model: string | null;
+      agent: string | null;
+      // The Agent names the buttons were rendered from, so `wz:agent:<index>` means the same Agent as shown even if
+      // the list changes before the click.
+      agentChoices?: string[];
+    }
+  | { step: 'prompt'; repository: string; ticket: string | null; model: string | null; agent: string | null };
 
 export interface ChatState {
   projectId: number | null;

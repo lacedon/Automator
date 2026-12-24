@@ -9,3 +9,4 @@ package-lock.json
 .claude
 .superpowers
 /MCP
+test/fixtures/agents

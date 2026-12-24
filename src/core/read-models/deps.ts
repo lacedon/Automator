@@ -1,4 +1,5 @@
 import type { ConfigFor } from '../config/resolver';
+import type { AgentRegistry } from '../agents/agentRegistry';
 import type { Config } from '../config/schema';
 import type { Database } from '../db/open';
 import type { Clock } from '../domain/types';
@@ -12,6 +13,8 @@ export interface ReadDeps {
   clock: Clock;
   dataDir: DataDir;
   repositories: RepositoryService;
+  // The Agent sources in use; without it only DB Agents are offered.
+  agents?: AgentRegistry;
 }
 
 // Settings in effect for a Repository: its Project's overrides over the global config.

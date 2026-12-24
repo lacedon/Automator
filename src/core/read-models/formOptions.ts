@@ -1,3 +1,4 @@
+import { dbAgentRegistry } from '../agents/agentRegistry';
 import { interactiveSupport } from '../chats/capabilities';
 import { providerOptions } from '../config/providers';
 import type { AgentAssignment, InitialReview, ProjectScope, ProviderName, WorkflowType } from '../domain/types';
@@ -22,7 +23,7 @@ export type FormOptions = RepositorySettings & {
   repositories: { name: string; folder: string; host: string | null; project: string | null }[];
   // Effective settings per Repository; the top-level values are the global ones.
   byRepository: Record<string, RepositorySettings>;
-  agents: { id: number; name: string }[];
+  agents: { name: string }[];
   agentAssignments: AgentAssignment[];
 };
 
@@ -66,15 +67,13 @@ export function formOptions(deps: ReadDeps, scope: ProjectScope = null): FormOpt
     byRepository: Object.fromEntries(
       repositories.list().map((repo) => [repo.name, settingsOf(configOf(deps, repo.name), repo.folder)]),
     ),
-    agents: (db.prepare('SELECT id, name FROM agents ORDER BY id').all() as { id: number; name: string }[]).map(
-      ({ id, name }) => ({ id, name }),
-    ),
+    agents: (deps.agents ?? dbAgentRegistry(db)).selectable().map(({ name }) => ({ name })),
     agentAssignments: (
-      db.prepare('SELECT repository, workflow_type, agent_id FROM agent_assignments').all() as {
+      db.prepare('SELECT repository, workflow_type, agent FROM agent_assignments').all() as {
         repository: string | null;
         workflow_type: WorkflowType;
-        agent_id: number | null;
+        agent: string | null;
       }[]
-    ).map((r) => ({ repository: r.repository, workflowType: r.workflow_type, agentId: r.agent_id })),
+    ).map((r) => ({ repository: r.repository, workflowType: r.workflow_type, agent: r.agent })),
   };
 }

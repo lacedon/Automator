@@ -117,7 +117,7 @@ test('branchRun reports an unfinished Run', async () => {
 });
 
 test('branchRun keeps the mode', async () => {
-  const session = core.chats.create({ repository: 'pages', provider: 'copilot', model: 'm', agentId: null });
+  const session = core.chats.create({ repository: 'pages', provider: 'copilot', model: 'm', agent: null });
   const run = finishedAdhoc();
   core.db.prepare('UPDATE runs SET chat_session_id = ? WHERE id = ?').run(session.id, run.id);
   await expect(branchRun(null, form({ runId: String(run.id), message: 'other way' }))).rejects.toThrow(
@@ -138,7 +138,7 @@ test('branchRun keeps the mode', async () => {
 });
 
 function interactiveChat(opts: { dirty?: boolean; copy?: boolean } = {}) {
-  const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+  const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
   const run = finishedAdhoc();
   core.db.prepare('UPDATE runs SET chat_session_id = ? WHERE id = ?').run(session.id, run.id);
   if (opts.copy !== false) {
@@ -271,7 +271,7 @@ test('cancelChatTimer rejects a bad id and a Follow-up Chat', async () => {
 });
 
 function waitingChat(opts: { runStatus?: 'running' | 'finished'; expired?: boolean } = {}) {
-  const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+  const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
   const run = finishedAdhoc();
   core.db
     .prepare('UPDATE runs SET chat_session_id = ?, status = ? WHERE id = ?')

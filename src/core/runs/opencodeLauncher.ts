@@ -5,6 +5,7 @@ import type { ProviderExit, ProviderLauncher, ProviderStartOptions } from './pro
 import { spawnChild } from './childProcess';
 import { createLiveTranscript, lineSplitter, reportLiveFailure } from './liveTranscript';
 import { failedProcess } from './providerLauncher';
+import { startSubAgents } from './subagents/launch';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -118,7 +119,18 @@ export function createOpenCodeLauncher(baseConfig: Config, baseSecrets: Secrets)
         });
       }
 
+      const sub = startSubAgents(startOptions.subAgents, {
+        provider: 'opencode',
+        mode: 'one-shot',
+        logPath: startOptions.logPath,
+        denyTools: config.runs.denyTools,
+        model: startOptions.model,
+        bin: opencodeConfig.bin,
+        env: startOptions.env,
+        secrets,
+      });
       const args = [
+        ...(sub?.leadingArgs ?? []),
         '--auto',
         'run',
         ...(startOptions.sessionId === undefined ? [] : ['--session', startOptions.sessionId]),
@@ -126,25 +138,33 @@ export function createOpenCodeLauncher(baseConfig: Config, baseSecrets: Secrets)
         'json',
         '--model',
         startOptions.model,
+        ...(sub?.args ?? []),
         startOptions.prompt,
       ];
       const stdout: Buffer[] = [];
       const live = createLiveTranscript(startOptions.transcriptPath);
       const splitter = lineSplitter(createJsonParser(live.append).line);
       const stderr: Buffer[] = [];
-      const child = spawnChild(opencodeConfig.bin, args, {
-        cwd: startOptions.cwd,
-        env: { ...startOptions.env, PWD: startOptions.cwd },
-        secrets,
-        logPath: startOptions.logPath,
-        onStdout: (chunk) => {
-          stdout.push(chunk);
-          splitter.push(chunk);
-        },
-        onStderr: (chunk) => stderr.push(chunk),
-      });
+      let child;
+      try {
+        child = spawnChild(opencodeConfig.bin, args, {
+          cwd: startOptions.cwd,
+          env: { ...startOptions.env, ...sub?.env, PWD: startOptions.cwd },
+          secrets,
+          logPath: startOptions.logPath,
+          onStdout: (chunk) => {
+            stdout.push(chunk);
+            splitter.push(chunk);
+          },
+          onStderr: (chunk) => stderr.push(chunk),
+        });
+      } catch (error) {
+        sub?.cleanup();
+        throw error;
+      }
       let normalized: ReturnType<typeof normalizeJson> = { sessionId: null, transcript: '' };
       const exited = child.exited.then((exit) => {
+        sub?.cleanup();
         splitter.end();
         const output = Buffer.concat(stdout).toString('utf8');
         normalized = normalizeJson(output);

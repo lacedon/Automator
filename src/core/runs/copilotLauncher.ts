@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from 'node:util';
 import type { Secrets } from '../config/load';
 import type { Config } from '../config/schema';
 import { childEnv, copilotAuthEnvNames, spawnChild } from './childProcess';
+import { startSubAgents } from './subagents/launch';
 import { createLiveTranscript, lineSplitter, reportLiveFailure } from './liveTranscript';
 import type { ProviderExit, ProviderLauncher, ProviderStartOptions, RunningProcess } from './providerLauncher';
 
@@ -28,6 +29,18 @@ export function createCopilotLauncher(baseConfig: Config, baseSecrets: Secrets):
         if (opts.env[name] !== undefined) secretEnvNames.add(name);
       }
       // The share export goes to a sidecar so it cannot clobber the live stdout transcript mid-run.
+      // Documented limitation (SUB_AGENT_SUPPORT): no per-process sub-agent mechanism, so this only logs the note.
+      // Once Copilot is supported, use sub.args / sub.env like the Claude Code launcher and clean up on exit.
+      startSubAgents(opts.subAgents, {
+        provider: 'copilot',
+        mode: 'one-shot',
+        logPath: opts.logPath,
+        denyTools: config.runs.denyTools,
+        model: opts.model,
+        bin: config.providers.copilot.bin,
+        env: opts.env,
+        secrets,
+      })?.cleanup();
       const shareTranscriptPath = `${opts.transcriptPath}.share.md`;
       const args = [
         '-p',

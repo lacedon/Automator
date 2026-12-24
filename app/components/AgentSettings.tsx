@@ -3,12 +3,20 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { startTransition, useActionState, useId, useRef, useState, type FormEvent } from 'react';
-import type { Agent, AgentAssignment, AppError, OperationTemplate, WorkflowType } from '@core/index';
+import type {
+  AgentAssignment,
+  AgentProblem,
+  AppError,
+  OperationTemplate,
+  RegisteredAgent,
+  WorkflowType,
+} from '@core/index';
 import {
   assignAgent,
   agentDeletionImpact,
   clearRepositoryAgent,
   deleteAgent,
+  exportAgentToFile,
   generateAgentInstructions,
   saveAgent,
   saveTemplate,
@@ -16,24 +24,35 @@ import {
   type TemplateFormValues,
 } from '../actions/agents';
 import type { ActionResult } from '../actions/types';
+import { ActionButton, ActionErrorProvider } from './ActionButton';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EmptyState } from './EmptyState';
 import { ErrorBox, errorMessage } from './ErrorBox';
+import { Pill } from './Pill';
 import { SettingsTable, SettingsTableRow } from './SettingsTable';
 import { SettingsDialog, SettingsDialogActions, useSettingsDialog } from './SettingsDialog';
 
 type Props = {
-  agents: Agent[];
+  agents: RegisteredAgent[];
   assignments: AgentAssignment[];
   templates: OperationTemplate[];
   repositories: { name: string; status: string[] }[];
   workflows: { type: WorkflowType; label: string }[];
+  // Which sources are active (`files` mode hides Export to file, which copies a DB Agent).
+  mode: 'db' | 'files' | 'both';
+  // Invalid and duplicate files of the agents folder.
+  problems: AgentProblem[];
 };
 
 const BLOCKED = '__blocked';
+const sameAgent = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  a != null && b != null && a.toLowerCase() === b.toLowerCase();
 const INHERIT = '';
 
-type Translate = (key: 'slotDefault' | 'deleteNone' | 'deleteAssigned', values?: Record<string, string>) => string;
+type Translate = (
+  key: 'slotDefault' | 'deleteNone' | 'deleteAssigned' | 'deleteDangling',
+  values?: Record<string, string | number>,
+) => string;
 
 function describeReference(ref: AgentAssignment, labels: Map<WorkflowType, string>, t: Translate): string {
   return `${ref.repository ?? t('slotDefault')} · ${labels.get(ref.workflowType) ?? ref.workflowType}`;
@@ -44,13 +63,16 @@ export function buildAgentDeletionMessage(
   references: AgentAssignment[],
   labels: Map<WorkflowType, string>,
   t: Translate,
+  open: { automations: number; chats: number } = { automations: 0, chats: 0 },
 ): string {
-  return references.length === 0
-    ? t('deleteNone', { name })
-    : t('deleteAssigned', { name, slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
+  const base =
+    references.length === 0
+      ? t('deleteNone', { name })
+      : t('deleteAssigned', { name, slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
+  return open.automations + open.chats === 0 ? base : `${base} ${t('deleteDangling', open)}`;
 }
 
-export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
+export function AgentForm({ agent, rows }: { agent?: RegisteredAgent; rows?: number }) {
   const t = useTranslations('AgentSettings');
   const formId = useId();
   const close = useSettingsDialog();
@@ -63,7 +85,7 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
     null,
   );
   useSettingsDialog(pending);
-  const idPrefix = `agent-${agent?.id ?? 'new'}`;
+  const idPrefix = `agent-${formId}`;
   const invalid = state?.error.code === 'INVALID_INPUT' ? state.error.field : null;
   const instructionsRef = useRef<HTMLTextAreaElement>(null);
   const additionalRef = useRef<HTMLTextAreaElement>(null);
@@ -98,7 +120,9 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
   return (
     <form id={formId} onSubmit={submit}>
       {state !== null && <ErrorBox error={state.error} />}
-      {agent && <input type="hidden" name="id" value={agent.id} />}
+      {agent && <input type="hidden" name="originalName" value={agent.name} />}
+      {agent && <input type="hidden" name="source" value={agent.source} />}
+      {agent && <input type="hidden" name="expectedHash" value={agent.hash} />}
       <div className="field">
         <label htmlFor={`${idPrefix}-name`}>{t('name')}</label>
         <input
@@ -107,6 +131,14 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
           className={invalid === 'name' ? 'input-err' : undefined}
           defaultValue={echoed('name', agent?.name ?? '')}
           required
+        />
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-description`}>{t('description')}</label>
+        <input
+          id={`${idPrefix}-description`}
+          name="description"
+          defaultValue={echoed('description', agent?.description ?? '')}
         />
       </div>
       <div className="field">
@@ -180,7 +212,9 @@ export function AgentForm({ agent, rows }: { agent?: Agent; rows?: number }) {
       </div>
       {agent && close && (
         <p>
-          <Link href={`/settings/agents/${agent.id}`}>{t('openFullPage')}</Link>
+          <Link href={`/settings/agents/${encodeURIComponent(agent.name)}${agent.shadowed ? '?source=db' : ''}`}>
+            {t('openFullPage')}
+          </Link>
         </p>
       )}
       <SettingsDialogActions>
@@ -196,22 +230,31 @@ function AgentCard({
   agent,
   assignments,
   labels,
+  mode,
 }: {
-  agent: Agent;
+  agent: RegisteredAgent;
   assignments: AgentAssignment[];
   labels: Map<WorkflowType, string>;
+  mode: Props['mode'];
 }) {
   const t = useTranslations('AgentSettings');
-  const references = assignments.filter((a) => a.agentId === agent.id);
-  const served =
-    references.length === 0
+  // A shadowed DB Agent serves nothing: the file Agent of its name does, and survives its deletion.
+  const references = agent.shadowed ? [] : assignments.filter((a) => sameAgent(a.agent, agent.name));
+  const served = agent.shadowed
+    ? null
+    : references.length === 0
       ? t('notAssigned')
       : t('serves', { slots: references.map((r) => describeReference(r, labels, t)).join('; ') });
   const prepare = async (): Promise<ActionResult<string>> => {
-    const result = await agentDeletionImpact(agent.id);
+    const result = await agentDeletionImpact(agent.name, agent.source);
     if (!result.ok) return result;
     if (result.value === undefined) return { ok: true };
-    return { ok: true, value: buildAgentDeletionMessage(agent.name, result.value, labels, t) };
+    return {
+      ok: true,
+      value: agent.shadowed
+        ? t('deleteShadowed', { name: agent.name })
+        : buildAgentDeletionMessage(agent.name, result.value.assignments, labels, t, result.value),
+    };
   };
   return (
     <SettingsTableRow
@@ -221,19 +264,43 @@ function AgentCard({
           <SettingsDialog title={t('editTitle', { name: agent.name })} wide>
             <AgentForm agent={agent} rows={16} />
           </SettingsDialog>
+          {agent.source === 'db' && mode !== 'files' && (
+            <ActionButton action={exportAgentToFile.bind(null, agent.name)}>{t('exportToFile')}</ActionButton>
+          )}
           <ConfirmDialog
             danger
             label={t('deleteAgent')}
-            message={buildAgentDeletionMessage(agent.name, references, labels, t)}
+            message={
+              agent.shadowed
+                ? t('deleteShadowed', { name: agent.name })
+                : buildAgentDeletionMessage(agent.name, references, labels, t)
+            }
             confirmLabel={t('deleteAgent')}
             dismissLabel={t('keepAgent')}
-            action={deleteAgent.bind(null, agent.id)}
+            action={deleteAgent.bind(null, agent.name, agent.source)}
             prepare={prepare}
           />
         </>
       }
     >
-      <p className="muted field-hint">{served}</p>
+      <p
+        className="agent-badges"
+        data-agent-name={agent.name}
+        data-source={agent.source}
+        data-shadowed={agent.shadowed}
+      >
+        <Pill variant={agent.source === 'file' ? 'info' : 'neutral'}>
+          {agent.source === 'file' ? t('sourceFile') : t('sourceDb')}
+        </Pill>
+        {agent.shadowed && (
+          <>
+            {' '}
+            <Pill variant="paused">{t('shadowed')}</Pill>
+          </>
+        )}
+      </p>
+      {agent.shadowed && <p className="muted field-hint">{t('shadowedNote')}</p>}
+      {served !== null && <p className="muted field-hint">{served}</p>}
       <p className="agent-preview">{agent.instructions.trim() === '' ? t('noInstructions') : agent.instructions}</p>
     </SettingsTableRow>
   );
@@ -253,7 +320,7 @@ function AssignmentSelect({
   repository: string | null;
   workflowType: WorkflowType;
   slot: AgentAssignment | undefined;
-  agents: Agent[];
+  agents: RegisteredAgent[];
   onResult: (result: ActionResult | string) => void;
 }) {
   const t = useTranslations('AgentSettings');
@@ -264,9 +331,9 @@ function AssignmentSelect({
       ? repository === null
         ? BLOCKED
         : INHERIT
-      : slot.agentId === null
+      : slot.agent === null
         ? BLOCKED
-        : String(slot.agentId);
+        : (agents.find((a) => sameAgent(a.name, slot.agent))?.name ?? BLOCKED);
 
   const change = (next: string) => {
     setPending(true);
@@ -275,7 +342,7 @@ function AssignmentSelect({
         onResult(
           next === INHERIT
             ? await clearRepositoryAgent(repository!, workflowType)
-            : await assignAgent(repository, workflowType, Number(next)),
+            : await assignAgent(repository, workflowType, next),
         );
       } catch (e) {
         onResult(errorMessage(e));
@@ -294,7 +361,7 @@ function AssignmentSelect({
           {repository === null && slot === undefined ? t('notSetBlocked') : t('noAgentBlocked')}
         </option>
         {agents.map((a) => (
-          <option key={a.id} value={a.id}>
+          <option key={a.name} value={a.name}>
             {a.name}
           </option>
         ))}
@@ -367,7 +434,7 @@ function WorkflowEditor({
   assignments,
   templates,
   repositories,
-}: Omit<Props, 'workflows'> & { type: WorkflowType }) {
+}: Omit<Props, 'workflows' | 'mode' | 'problems'> & { type: WorkflowType }) {
   const t = useTranslations('AgentSettings');
   const tError = useTranslations('ErrorBox');
   const [assignmentError, setAssignmentError] = useState<Extract<ActionResult, { ok: false }>['error'] | string | null>(
@@ -415,60 +482,92 @@ function WorkflowEditor({
   );
 }
 
-export function AgentSettings({ agents, assignments, templates, repositories, workflows }: Props) {
+function ProblemsPanel({ problems }: { problems: AgentProblem[] }) {
+  const t = useTranslations('AgentSettings');
+  if (problems.length === 0) return null;
+  return (
+    <section className="card agent-problems" role="alert" aria-label={t('problemsHeading')}>
+      <h3>{t('problemsHeading')}</h3>
+      <p className="muted">{t('problemsIntro')}</p>
+      <ul>
+        {problems.map((problem) => (
+          <li key={problem.kind === 'invalid' ? problem.path : `duplicate:${problem.name}`}>
+            {problem.kind === 'invalid'
+              ? t('problemInvalid', { path: problem.path, reason: problem.reason })
+              : t('problemDuplicate', { name: problem.name, paths: problem.paths.join(', ') })}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function AgentSettings({ agents, assignments, templates, repositories, workflows, mode, problems }: Props) {
   const t = useTranslations('AgentSettings');
   const labels = new Map(workflows.map((workflow) => [workflow.type, workflow.label]));
+  // Only Agents a Run can name are offered; a shadowed DB Agent is listed above but never assignable.
+  const selectable = agents.filter((agent) => !agent.shadowed);
   return (
-    <div className="agent-settings">
-      <div className="settings-toolbar">
-        <SettingsDialog title={t('newAgent')} trigger={t('newAgent')} wide>
-          <AgentForm rows={12} />
-        </SettingsDialog>
-      </div>
-      <h2 className="section-h">{t('agentsHeading')}</h2>
-      <p className="muted">{t('agentsIntro')}</p>
-      {agents.length === 0 && <EmptyState>{t('noAgents')}</EmptyState>}
-      {agents.length > 0 && (
-        <SettingsTable label={t('agentsHeading')} headers={[t('agentCol'), t('detailsCol'), t('actionsCol')]}>
-          {agents.map((agent) => (
-            <AgentCard key={agent.id} agent={agent} assignments={assignments} labels={labels} />
-          ))}
+    <ActionErrorProvider>
+      <div className="agent-settings">
+        <div className="settings-toolbar">
+          <SettingsDialog title={t('newAgent')} trigger={t('newAgent')} wide>
+            <AgentForm rows={12} />
+          </SettingsDialog>
+        </div>
+        <h2 className="section-h">{t('agentsHeading')}</h2>
+        <p className="muted">{t('agentsIntro')}</p>
+        <p className="muted">{t('interactiveNote')}</p>
+        <ProblemsPanel problems={problems} />
+        {agents.length === 0 && <EmptyState>{t('noAgents')}</EmptyState>}
+        {agents.length > 0 && (
+          <SettingsTable label={t('agentsHeading')} headers={[t('agentCol'), t('detailsCol'), t('actionsCol')]}>
+            {agents.map((agent) => (
+              <AgentCard
+                key={`${agent.source}:${agent.name}`}
+                agent={agent}
+                assignments={assignments}
+                labels={labels}
+                mode={mode}
+              />
+            ))}
+          </SettingsTable>
+        )}
+        <h2 className="section-h">{t('assignmentsHeading')}</h2>
+        <p className="muted">{t('assignmentsIntro')}</p>
+        <SettingsTable label={t('workflows')} headers={[t('workflowCol'), t('detailsCol'), t('actionsCol')]}>
+          {workflows.map(({ type, label }) => {
+            const defaultSlot = assignments.find(
+              (assignment) => assignment.repository === null && assignment.workflowType === type,
+            );
+            const defaultAgent = selectable.find((agent) => sameAgent(agent.name, defaultSlot?.agent));
+            return (
+              <SettingsTableRow
+                key={type}
+                name={label}
+                actions={
+                  <SettingsDialog title={t('workflowSettings', { label })} wide>
+                    <WorkflowEditor
+                      type={type}
+                      agents={selectable}
+                      assignments={assignments}
+                      templates={templates}
+                      repositories={repositories}
+                    />
+                  </SettingsDialog>
+                }
+              >
+                <span className="muted">
+                  {t('defaultSummary', { agent: defaultAgent?.name ?? t('noAgentBlocked') })} ·{' '}
+                  {templates.find((template) => template.workflowType === type)?.instructions.trim()
+                    ? t('templateConfigured')
+                    : t('noTemplate')}
+                </span>
+              </SettingsTableRow>
+            );
+          })}
         </SettingsTable>
-      )}
-      <h2 className="section-h">{t('assignmentsHeading')}</h2>
-      <p className="muted">{t('assignmentsIntro')}</p>
-      <SettingsTable label={t('workflows')} headers={[t('workflowCol'), t('detailsCol'), t('actionsCol')]}>
-        {workflows.map(({ type, label }) => {
-          const defaultSlot = assignments.find(
-            (assignment) => assignment.repository === null && assignment.workflowType === type,
-          );
-          const defaultAgent = agents.find((agent) => agent.id === defaultSlot?.agentId);
-          return (
-            <SettingsTableRow
-              key={type}
-              name={label}
-              actions={
-                <SettingsDialog title={t('workflowSettings', { label })} wide>
-                  <WorkflowEditor
-                    type={type}
-                    agents={agents}
-                    assignments={assignments}
-                    templates={templates}
-                    repositories={repositories}
-                  />
-                </SettingsDialog>
-              }
-            >
-              <span className="muted">
-                {t('defaultSummary', { agent: defaultAgent?.name ?? t('noAgentBlocked') })} ·{' '}
-                {templates.find((template) => template.workflowType === type)?.instructions.trim()
-                  ? t('templateConfigured')
-                  : t('noTemplate')}
-              </span>
-            </SettingsTableRow>
-          );
-        })}
-      </SettingsTable>
-    </div>
+      </div>
+    </ActionErrorProvider>
   );
 }

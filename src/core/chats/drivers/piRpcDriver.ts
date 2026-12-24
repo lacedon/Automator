@@ -7,6 +7,7 @@ import type { Config } from '../../config/schema';
 import type { RunError } from '../../domain/types';
 import type { ProviderExit } from '../../runs/providerLauncher';
 import { lineSplitter } from '../../runs/liveTranscript';
+import { startSubAgents } from '../../runs/subagents/launch';
 import { CHAT_TOOL_DEFINITIONS } from '../chatToolDefs';
 import { MAX_LINE_CHARS } from './jsonRpc';
 import {
@@ -87,6 +88,16 @@ class PiSession implements SessionHandle {
     this.resuming = options.providerSessionId !== undefined;
     // The id of a new session is generated here and stored by the caller as provider_session_id.
     this.providerSessionId = options.providerSessionId ?? randomUUID();
+    const sub = startSubAgents(options.subAgents, {
+      provider: 'pi',
+      mode: 'interactive',
+      logPath: options.logPath,
+      denyTools: options.tools.denyTools,
+      model: options.model,
+      bin,
+      env: options.env,
+      secrets,
+    });
     const args = [
       '--mode',
       'rpc',
@@ -94,6 +105,7 @@ class PiSession implements SessionHandle {
       '--no-extensions',
       '-e',
       automatorExtensionPath(),
+      ...(sub?.args ?? []),
       '--model',
       options.model,
       ...(options.sessionDir === undefined ? [] : ['--session-dir', options.sessionDir]),
@@ -104,34 +116,42 @@ class PiSession implements SessionHandle {
       maxLineChars: MAX_LINE_CHARS,
       onOversize: (chars) => this.proc.log(`oversized line (${chars} chars) dropped`),
     });
-    this.proc = spawnSessionProcess({
-      bin,
-      args,
-      cwd: options.cwd,
-      env: {
-        ...options.env,
-        PWD: options.cwd,
-        ...(options.mcpServer === undefined
-          ? {}
-          : {
-              AUTOMATOR_CHAT_TOOL: JSON.stringify({
-                command: options.mcpServer.command,
-                args: options.mcpServer.args,
-                env: options.mcpServer.env,
-                tools: CHAT_TOOL_DEFINITIONS,
+    try {
+      this.proc = spawnSessionProcess({
+        bin,
+        args,
+        cwd: options.cwd,
+        env: {
+          ...options.env,
+          ...sub?.env,
+          PWD: options.cwd,
+          ...(options.mcpServer === undefined
+            ? {}
+            : {
+                AUTOMATOR_CHAT_TOOL: JSON.stringify({
+                  command: options.mcpServer.command,
+                  args: options.mcpServer.args,
+                  env: options.mcpServer.env,
+                  tools: CHAT_TOOL_DEFINITIONS,
+                }),
               }),
-            }),
-      } as Env,
-      secrets,
-      logPath: options.logPath,
-      onStdout: (chunk) => splitter.push(chunk),
-      onStderrLine: (line) => {
-        this.stderrTail = `${this.stderrTail}${line}\n`.slice(-STDERR_TAIL);
-      },
-      timings,
-    });
+        } as Env,
+        secrets,
+        logPath: options.logPath,
+        onStdout: (chunk) => splitter.push(chunk),
+        onStderrLine: (line) => {
+          this.stderrTail = `${this.stderrTail}${line}\n`.slice(-STDERR_TAIL);
+        },
+        timings,
+      });
+    } catch (error) {
+      sub?.cleanup();
+      throw error;
+    }
     this.pid = this.proc.child.pid;
     this.exited = this.proc.exited.then((exit) => {
+      // Stop, idle stop and crash all end here: the process is gone, so its sub-agent files are too.
+      sub?.cleanup();
       splitter.end();
       this.onExit(exit);
       return exit;

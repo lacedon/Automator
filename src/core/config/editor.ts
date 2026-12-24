@@ -6,6 +6,9 @@ import { ConfigError } from './load';
 import { migrateLegacyConfig } from './migrate';
 import {
   createConfigSchema,
+  DEFAULT_AGENTS_DIR,
+  DEFAULT_AGENTS_SAVE_TO,
+  DEFAULT_AGENTS_SOURCE,
   DEFAULT_INTERACTIVE_IDLE_MINUTES,
   DEFAULT_QUESTION_WAIT_MS,
   DEFAULT_MAX_INTERACTIVE_SESSIONS,
@@ -20,7 +23,7 @@ export type EditableConfig = Omit<ConfigInput, 'gitlab' | 'jira' | 'prompts' | '
     jira: { enabled: boolean; connections: Record<string, { baseUrl: string; doneStatusIds?: string[] }> };
   };
 
-const editableFields = ['dataDir', 'provider', 'providers', 'schedule', 'runs', 'cleanup', 'teams'] as const;
+const editableFields = ['dataDir', 'provider', 'providers', 'schedule', 'runs', 'cleanup', 'teams', 'agents'] as const;
 const scheduleFields = ['intervals', 'workingHours'] as const;
 const intervalFields = ['mr', 'default'] as const;
 const workingHoursFields = ['days', 'start', 'end'] as const;
@@ -37,6 +40,7 @@ const runFields = [
 const providerFields = ['bin', 'acpBin', 'defaultModel', 'models'] as const;
 const providers = ['copilot', 'claude-code', 'codex', 'opencode', 'pi'] as const;
 const cleanupFields = ['enabled', 'everyDays', 'retainClosedDays'] as const;
+const agentsFields = ['source', 'dir', 'saveTo'] as const;
 const teamsFields = ['chatId', 'tool', 'model', 'dashboardUrl'] as const;
 
 type RecordValue = Record<string, unknown>;
@@ -75,6 +79,12 @@ function projectConfig(
   runs.questionWaitMs ??= DEFAULT_QUESTION_WAIT_MS;
   result.runs = runs;
   if (isRecord(raw.cleanup)) result.cleanup = pick(raw.cleanup, cleanupFields);
+  // Settings shows the agent source even when the file does not set it; `dir` stays as written (not expanded).
+  const agents = isRecord(raw.agents) ? pick(raw.agents, agentsFields) : {};
+  agents.source ??= DEFAULT_AGENTS_SOURCE;
+  agents.dir ??= DEFAULT_AGENTS_DIR;
+  agents.saveTo ??= DEFAULT_AGENTS_SAVE_TO;
+  result.agents = agents;
   if (isRecord(raw.teams)) result.teams = pick(raw.teams, teamsFields);
 
   const gitlab = isRecord(raw.gitlab) ? raw.gitlab : {};

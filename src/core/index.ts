@@ -9,7 +9,8 @@ import { openDb, type Database } from './db/open';
 import { systemClock, type Clock, type NeedsYouEvent } from './domain/types';
 import { DataDir } from './files/dataDir';
 import { CleanupService } from './cleanup/cleanupService';
-import { AgentService } from './agents/agentService';
+import { AgentRegistry } from './agents/agentRegistry';
+import { agentsConfig } from './config/agents';
 import { AgentInstructionService } from './agents/instructionService';
 import { createTeamsNotifier, type Notifier } from './notify/teamsNotifier';
 import { createGitLabClient, type GitLabClient } from './prechecks/gitlabClient';
@@ -45,6 +46,8 @@ import { WatchService, type WatchServiceDeps } from './watches/watchService';
 export { ConfigError, loadConfig, loadDotenv, resolveSecrets, type Secrets } from './config/load';
 export { readEditableConfig, writeEditableConfig, type EditableConfig } from './config/editor';
 export type { Config } from './config/schema';
+export { agentsConfig, type AgentsConfig } from './config/agents';
+export { resolveAgentsDir } from './agents/files/fileAgentStore';
 export { ConfigResolver, type ConfigFor } from './config/resolver';
 export type { OverrideRow, OverrideValues } from './config/overrides';
 export type { Database } from './db/open';
@@ -66,6 +69,15 @@ export { copyWork, type CopyWork } from './chats/copyStatus';
 export type { SessionDrivers } from './chats/drivers/sessionDriver';
 export { CleanupService } from './cleanup/cleanupService';
 export { AgentService } from './agents/agentService';
+export {
+  AgentRegistry,
+  dbAgentRegistry,
+  type AgentProblem,
+  type AgentSource,
+  type RegisteredAgent,
+} from './agents/agentRegistry';
+export { agentSourceImpact, type AgentSourceImpact } from './agents/sourceImpact';
+export { SUB_AGENT_SUPPORT } from './runs/subagents/prepare';
 export { ProjectService } from './projects/projectService';
 export {
   ADMIN_ROLE,
@@ -158,7 +170,7 @@ export interface Core {
   scheduler: Scheduler;
   executor: RunExecutor;
   cleanup: CleanupService;
-  agents: AgentService;
+  agents: AgentRegistry;
   projects: ProjectService;
   users: UserService;
   credentials: CredentialService;
@@ -302,11 +314,13 @@ export function createCore(
     githubMeCache: metaMeCache(db, 'github', deps.github, secretsOf),
   });
   const chats = new ChatSessionService(db, clock);
+  // Agents come from the sources the `agents` config section names; it is read on every use.
+  const agents = new AgentRegistry({ db, agentsConfig: () => agentsConfig(configFor(null)) });
   const queue = new QueueService(db, clock, dataDir, config, repositories, chats, {
     configFor,
+    agentRef: (name) => agents.checkRef(name),
     ticketTitle: async (conn, key) => (await deps.jira(conn).issue(key)).summary,
   });
-  const agents = new AgentService(db);
   const chatSessions = new ChatSessionManager({
     db,
     clock,
@@ -361,7 +375,17 @@ export function createCore(
     dataDir,
     deps,
     executorDeps,
-    watches: new WatchService({ db, clock, config, configFor, repositories, queue, dataDir, preview: mrPreview(deps) }),
+    watches: new WatchService({
+      db,
+      clock,
+      config,
+      configFor,
+      repositories,
+      queue,
+      dataDir,
+      agentRef: (name) => agents.checkRef(name),
+      preview: mrPreview(deps),
+    }),
     precheckScripts: new PrecheckScriptService({
       dataDir,
       launcherFor: (effective) => launchers[effective.provider],
@@ -393,7 +417,7 @@ export function createCore(
     configs,
     repositories,
     notifier,
-    read: createReadModels({ db, config, configFor, clock, dataDir, repositories }),
+    read: createReadModels({ db, config, configFor, clock, dataDir, repositories, agents }),
     close() {
       if (db.open) db.close();
     },

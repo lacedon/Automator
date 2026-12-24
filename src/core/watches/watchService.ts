@@ -1,3 +1,4 @@
+import { checkAgentRef } from '../agents/agentRef';
 import type { ConfigFor } from '../config/resolver';
 import type { Config } from '../config/schema';
 import { providerOptions } from '../config/providers';
@@ -24,6 +25,8 @@ export interface WatchServiceDeps {
   repositories: RepositoryService;
   queue: QueueService;
   dataDir: DataDir;
+  // Validates an Agent chosen for a new Automation against the configured sources (default: DB Agents only).
+  agentRef?: (name: string) => { name: string } | { error: AppError };
   preview?: (t: ParsedTarget, repository: string) => Promise<TargetPreview | null>;
 }
 
@@ -33,7 +36,7 @@ export interface CreateWatchInput {
   instructions?: string;
   intervalMs?: number;
   model?: string;
-  agentId?: number;
+  agent?: string;
   initialReview?: InitialReview;
   title?: string;
   name?: string;
@@ -170,8 +173,11 @@ export class WatchService {
     if (badInterval) return err(badInterval);
     const badModel = invalidModel(this.configFor(repository.name), input.model);
     if (badModel) return err(badModel);
-    if (input.agentId !== undefined && !this.deps.db.prepare('SELECT 1 FROM agents WHERE id = ?').get(input.agentId)) {
-      return err({ code: 'INVALID_INPUT', field: 'agentId', message: `Agent #${input.agentId} does not exist` });
+    let agent: string | null = null;
+    if (input.agent !== undefined) {
+      const checked = (this.deps.agentRef ?? ((name) => checkAgentRef(this.deps.db, name)))(input.agent);
+      if ('error' in checked) return err(checked.error);
+      agent = checked.name;
     }
 
     try {
@@ -183,7 +189,7 @@ export class WatchService {
           const row = this.deps.db
             .prepare(
               `INSERT INTO watches (kind, target_url, normalized_target, repository, title, name, state, instructions,
-                 interval_ms, model, initial_review, agent_id, precheck_instructions, precheck_script,
+                 interval_ms, model, initial_review, agent, precheck_instructions, precheck_script,
                  next_check_at, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                RETURNING *`,
@@ -199,7 +205,7 @@ export class WatchService {
               input.intervalMs ?? null,
               blankToNull(input.model),
               input.initialReview ?? null,
-              input.agentId ?? null,
+              agent,
               precheckInstructions,
               precheckInstructions === null ? manualScript : (input.precheckScript ?? null),
               now,

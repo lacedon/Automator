@@ -210,6 +210,34 @@ describe('readEditableConfig', () => {
   });
 });
 
+describe('agents section', () => {
+  test('AC33: is exposed with defaults when absent from the file', () => {
+    const { file } = writeConfig(config);
+    expect(readEditableConfig(file).agents).toEqual({ source: 'db', dir: '~/.agents/agents', saveTo: 'db' });
+  });
+
+  test('AC33: shows the raw (unexpanded) dir and drops unknown keys', () => {
+    const { file } = writeConfig({ ...config, agents: { source: 'both', dir: './a', extra: 1 } });
+    expect(readEditableConfig(file).agents).toEqual({ source: 'both', dir: './a', saveTo: 'db' });
+  });
+
+  test('AC33: edits are saved and round-trip', () => {
+    const { file } = writeConfig(config);
+    const editable = readEditableConfig(file);
+    editable.agents = { source: 'files', dir: '~/x', saveTo: 'file' };
+    writeEditableConfig(file, editable);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).agents).toEqual({ source: 'files', dir: '~/x', saveTo: 'file' });
+    expect(readEditableConfig(file).agents).toEqual({ source: 'files', dir: '~/x', saveTo: 'file' });
+  });
+
+  test('AC31: an invalid source is rejected without overwriting the file', () => {
+    const { file } = writeConfig(config);
+    const editable = readEditableConfig(file);
+    const invalid = { ...editable, agents: { ...editable.agents, source: 'nope' } } as unknown as EditableConfig;
+    unchangedAfterFailure(file, () => writeEditableConfig(file, invalid));
+  });
+});
+
 describe('writeEditableConfig', () => {
   test('saves allowed edits and preserves hidden connection bindings', () => {
     const { file } = writeConfig(config);

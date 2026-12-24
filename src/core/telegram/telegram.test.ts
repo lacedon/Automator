@@ -313,6 +313,53 @@ describe('chats', () => {
     expect(store.chatState(CHAT).wizard).toBeNull();
   });
 
+  test('picks an Agent by position so callback data stays under 64 bytes, and starts the chat with its name', async () => {
+    const long = `an-agent-${'x'.repeat(80)}`;
+    core.agents.create({ name: long, instructions: 'be long' });
+    await login();
+    await say('/chat');
+    await press('wz:repo:0');
+    await press('wz:skip');
+    const buttons = api.last.keyboard!.flat();
+    for (const button of buttons) expect(Buffer.byteLength(button.data)).toBeLessThanOrEqual(64);
+    const agents = core.read.formOptions(null).agents;
+    const index = agents.findIndex((a) => a.name === long);
+    expect(buttons.some((b) => b.data === `wz:agent:${index}`)).toBe(true);
+    await press(`wz:agent:${index}`);
+    expect(api.last.text).toContain(`Agent: ${long}`);
+    await press('wz:go');
+    await say('do it');
+    expect(core.db.prepare('SELECT agent FROM runs ORDER BY id DESC LIMIT 1').get()).toEqual({ agent: long });
+  });
+
+  test('an Agent button keeps meaning the Agent that was shown when the list changes before the click', async () => {
+    core.agents.create({ name: 'a-first', instructions: 'x' });
+    core.agents.create({ name: 'm-shown', instructions: 'x' });
+    await login();
+    await say('/chat');
+    await press('wz:repo:0');
+    await press('wz:skip');
+    const names = core.read.formOptions(null).agents.map((a) => a.name);
+    const shown = names.indexOf('m-shown');
+    // The list shifts: every position after the removed Agent now holds a different one.
+    core.agents.delete('a-first');
+    expect(core.read.formOptions(null).agents[shown]?.name).not.toBe('m-shown');
+    await press(`wz:agent:${shown}`);
+    expect(api.last.text).toContain('Agent: m-shown');
+  });
+
+  test('an Agent removed after it was offered is reported, never replaced by another one', async () => {
+    core.agents.create({ name: 'gone-soon', instructions: 'x' });
+    await login();
+    await say('/chat');
+    await press('wz:repo:0');
+    await press('wz:skip');
+    const index = core.read.formOptions(null).agents.findIndex((a) => a.name === 'gone-soon');
+    core.agents.delete('gone-soon');
+    await press(`wz:agent:${index}`);
+    expect(api.last.text).toContain('not available');
+  });
+
   test('reports handler errors in the chat', async () => {
     await login();
     core.db.exec('DROP TABLE telegram_chat_state');

@@ -66,7 +66,7 @@ describe('a Repository', () => {
       jiraEnabled: false,
       skills: expect.any(Array),
       // A new installation comes with seeded Agents assigned to each workflow.
-      defaultAgents: { mr: expect.any(Number), jira: expect.any(Number), free: expect.any(Number) },
+      defaultAgents: { mr: expect.any(String), jira: expect.any(String), free: expect.any(String) },
     });
   });
 
@@ -83,7 +83,10 @@ describe('a Repository', () => {
   });
 
   test('names the default Agents: its own assignment first, then the installation-wide one', async () => {
-    const agent = (name: string) => h.core.agents.createAgent({ name, instructions: 'x' }).id;
+    const agent = (name: string) => {
+      const result = h.core.agents.create({ name, instructions: 'x' });
+      return result.ok ? result.value.name : '';
+    };
     const global = agent('Global');
     const local = agent('Local');
     h.core.agents.assign(null, 'mr-watch', global);
@@ -97,11 +100,14 @@ describe('a Repository', () => {
   });
 
   test('names no default Agent when its own assignment was emptied', async () => {
-    const agent = (name: string) => h.core.agents.createAgent({ name, instructions: 'x' }).id;
+    const agent = (name: string) => {
+      const result = h.core.agents.create({ name, instructions: 'x' });
+      return result.ok ? result.value.name : '';
+    };
     const local = agent('Local');
     h.core.agents.assign(null, 'free-watch', agent('Global'));
     h.core.agents.assign('pages', 'free-watch', local);
-    h.core.agents.deleteAgent(local);
+    h.core.agents.delete(local);
 
     const repository = await read(await h.connect(alice), 'automator://repositories/pages');
 
@@ -141,18 +147,17 @@ describe('connections and Agents', () => {
     ]);
   });
 
-  test('Agents are listed by id and name only, 10 per page', async () => {
-    const seeded = h.core.agents.listAgents().length;
-    for (let i = seeded + 1; i <= 11; i++)
-      h.core.agents.createAgent({ name: `Agent ${i}`, instructions: 'secret recipe' });
+  test('Agents are listed by name only, 10 per page', async () => {
+    const seeded = h.core.agents.list().length;
+    for (let i = seeded + 1; i <= 11; i++) h.core.agents.create({ name: `Agent-${i}`, instructions: 'secret recipe' });
     const client = await h.connect(alice);
 
     const first = await read(client, 'automator://agents');
     const second = await read(client, `automator://agents?cursor=${first.nextCursor}`);
 
     expect(first.items).toHaveLength(10);
-    expect(Object.keys(first.items[0])).toEqual(['id', 'name']);
-    expect(names(second)).toEqual(['Agent 11']);
+    expect(Object.keys(first.items[0])).toEqual(['name', 'description']);
+    expect(names(second)).toEqual(['Agent-11']);
     expect(second.nextCursor).toBeNull();
   });
 

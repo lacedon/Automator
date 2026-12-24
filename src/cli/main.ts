@@ -96,6 +96,10 @@ function describeError(error: AppError, ctx: { watchId?: number; unknownRepoOutc
       return `Automation #${ctx.watchId} is ${error.state}; cannot ${error.action}`;
     case 'JIRA_DISABLED':
       return 'Jira checking is disabled (jira.enabled is false)';
+    case 'NAME_TAKEN':
+      return `An Agent named "${error.name}" already exists`;
+    case 'CONFLICT':
+      return error.message;
     case 'FORBIDDEN':
       return 'Permission denied';
     case 'NOT_FOUND':

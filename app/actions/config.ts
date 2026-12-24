@@ -2,9 +2,19 @@
 
 import path from 'node:path';
 import { revalidatePath } from 'next/cache';
-import { readEditableConfig, writeEditableConfig, type EditableConfig } from '@core/index';
+import { z } from 'zod';
+import {
+  agentSourceImpact,
+  readEditableConfig,
+  resolveAgentsDir,
+  writeEditableConfig,
+  type AgentSourceImpact,
+  type EditableConfig,
+} from '@core/index';
+import { getCore } from '../lib/core';
 import { requireAdmin } from '../lib/guard';
-import type { FormResult } from './types';
+import { parseInput } from './parse';
+import type { ActionResult, FormResult } from './types';
 
 export type ConfigFormState = FormResult<EditableConfig>;
 
@@ -52,6 +62,37 @@ function validateEditableShape(input: unknown, current: unknown, field: string):
   return input;
 }
 
+const agentsSchema = z.object({
+  source: z.enum(['db', 'files', 'both']),
+  dir: z.string(),
+  saveTo: z.enum(['file', 'db']),
+});
+
+// What the Agent source switch of an edit would break; null while the source stays as saved.
+function sourceChangeImpact(current: unknown, edited: unknown): AgentSourceImpact | null {
+  const before = agentsSchema.safeParse(current);
+  const after = agentsSchema.safeParse(edited);
+  // Anything unreadable is left to the config validation that follows.
+  if (!before.success || !after.success || before.data.source === after.data.source) return null;
+  const proposed = after.data;
+  const core = getCore();
+  const dir = resolveAgentsDir(proposed.dir, { configDir: core.config.configDir });
+  return agentSourceImpact(core, { ...proposed, dir });
+}
+
+// Shown in the Settings form before it asks for confirmation (AC34).
+export async function agentSourceChangeImpact(agents: unknown): Promise<ActionResult<AgentSourceImpact | null>> {
+  const input = parseInput(agentsSchema, agents);
+  if (!input.ok) return input;
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard;
+  try {
+    return { ok: true, value: sourceChangeImpact(readEditableConfig(configPath()).agents, input.value) };
+  } catch (error) {
+    return { ok: false, error: { code: 'INVALID_INPUT', field: 'config', message: String(error) } };
+  }
+}
+
 export async function saveConfig(_prev: ConfigFormState, formData: FormData): Promise<ConfigFormState> {
   const guard = await requireAdmin();
   if (!guard.ok) return { ...guard, values: {} as EditableConfig };
@@ -68,6 +109,19 @@ export async function saveConfig(_prev: ConfigFormState, formData: FormData): Pr
     values = editableValues(formData, current);
   } catch (error) {
     return failure('config', error instanceof Error ? error.message : String(error), current);
+  }
+
+  // Switching where Agents come from can orphan references, so it is saved only after the person has seen the impact.
+  if (formData.get('confirmAgentSource') !== 'yes') {
+    const impact = sourceChangeImpact(current.agents, values.agents);
+    if (impact !== null) {
+      // Coded, so the error box can translate it.
+      return failure(
+        'agents.source',
+        `agentSourceImpact:${impact.automations},${impact.assignments},${impact.chats}`,
+        values,
+      );
+    }
   }
 
   try {

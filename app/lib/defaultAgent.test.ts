@@ -1,15 +1,15 @@
 import { expect, test } from 'vitest';
-import { defaultAgentId } from './defaultAgent';
+import { defaultAgentName } from './defaultAgent';
 
 const assignments = [
-  { repository: null, workflowType: 'mr-watch' as const, agentId: 1 },
-  { repository: 'pages', workflowType: 'mr-watch' as const, agentId: 2 },
-  { repository: 'blocked', workflowType: 'mr-watch' as const, agentId: null },
+  { repository: null, workflowType: 'mr-watch' as const, agent: 'one' },
+  { repository: 'pages', workflowType: 'mr-watch' as const, agent: 'two' },
+  { repository: 'blocked', workflowType: 'mr-watch' as const, agent: null },
 ];
 
 test('prefers the Repository assignment, then the default, and treats a cleared assignment as none', () => {
-  expect(defaultAgentId(assignments, 'pages', 'mr-watch')).toBe(2);
-  expect(defaultAgentId(assignments, 'other', 'mr-watch')).toBe(1);
-  expect(defaultAgentId(assignments, 'blocked', 'mr-watch')).toBeNull();
-  expect(defaultAgentId(assignments, 'pages', 'jira-watch')).toBeNull();
+  expect(defaultAgentName(assignments, 'pages', 'mr-watch')).toBe('two');
+  expect(defaultAgentName(assignments, 'other', 'mr-watch')).toBe('one');
+  expect(defaultAgentName(assignments, 'blocked', 'mr-watch')).toBeNull();
+  expect(defaultAgentName(assignments, 'pages', 'jira-watch')).toBeNull();
 });

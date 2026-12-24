@@ -38,7 +38,7 @@ function setup() {
     testRepositories(t.db, config),
     sessions,
   );
-  const session = sessions.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+  const session = sessions.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
   const insertRun = (status: 'running' | 'finished', parent: number | null = null) =>
     Number(
       t.db

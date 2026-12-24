@@ -92,6 +92,38 @@ export function RunMeta({ view }: { view: RunDetailView }) {
             </>
           )}
         </dd>
+        {run.resolvedAgent !== null && (
+          <>
+            <dt>{t('agent')}</dt>
+            <dd>
+              {run.resolvedAgent}
+              {run.agentSource !== null && ` · ${run.agentSource === 'file' ? t('agentFile') : t('agentDb')}`}
+            </dd>
+          </>
+        )}
+        {run.subAgents !== null &&
+          run.subAgents.warnings.length + run.subAgents.notes.length + run.subAgents.withheld.length > 0 && (
+            <>
+              <dt>{t('subAgents')}</dt>
+              <dd>
+                <ul className="sub-agent-report">
+                  {run.subAgents.warnings.map((warning) => (
+                    <li key={`w:${warning}`}>
+                      <strong>{t('subAgentWarning')}</strong> {warning}
+                    </li>
+                  ))}
+                  {run.subAgents.withheld.map((item) => (
+                    <li key={`h:${item.name}`}>{t('subAgentWithheld', { name: item.name, reason: item.reason })}</li>
+                  ))}
+                  {run.subAgents.notes.map((note) => (
+                    <li key={`n:${note}`} className="muted">
+                      {note}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
         {view.ticket && (
           <>
             <dt>{t('ticket')}</dt>

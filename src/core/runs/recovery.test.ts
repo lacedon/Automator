@@ -7,7 +7,7 @@ import { fakeClock } from '../../../test/helpers/clock';
 import { testConfig } from '../../../test/helpers/config';
 import { insertWatch, tempDb } from '../../../test/helpers/db';
 import { testRepositories } from '../../../test/helpers/repositories';
-import { AgentService } from '../agents/agentService';
+import { AgentRegistry } from '../agents/agentRegistry';
 import { ChatSessionService } from '../chats/chatSessionService';
 import { QueueService } from '../queue/queueService';
 import type { Database } from '../db/open';
@@ -47,7 +47,7 @@ function setup() {
   });
   const deps = {
     db: t.db,
-    agents: new AgentService(t.db),
+    agents: new AgentRegistry({ db: t.db, agentsConfig: () => ({ source: 'db', dir: '/nonexistent', saveTo: 'db' }) }),
     clock,
     config,
     repositories,
@@ -119,6 +119,23 @@ describe('recoverInterruptedRuns', () => {
     await recoverInterruptedRuns(s.deps);
 
     expect(fs.existsSync(path.dirname(copy))).toBe(false);
+  });
+
+  test('sweeps orphaned sub-agent materializations of Runs and Chats (AC43)', async () => {
+    const s = setup();
+    const runId = insertRunning(s.db, null, s.clock.now());
+    const runSub = path.join(s.dataDir.ensureRunDir(runId), 'subagents');
+    fs.mkdirSync(runSub);
+    fs.writeFileSync(path.join(runSub, 'agents.json'), '{}');
+    fs.writeFileSync(path.join(s.dataDir.runDir(runId), 'prompt.md'), 'keep');
+    const chatSub = path.join(s.dataDir.root, 'chat-subagents', '3-abc');
+    fs.mkdirSync(chatSub, { recursive: true });
+
+    await recoverInterruptedRuns(s.deps);
+
+    expect(fs.existsSync(runSub)).toBe(false);
+    expect(fs.existsSync(path.join(s.dataDir.runDir(runId), 'prompt.md'))).toBe(true);
+    expect(fs.existsSync(chatSub)).toBe(false);
   });
 
   test('kills live process group of leftover row', async () => {

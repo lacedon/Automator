@@ -103,7 +103,7 @@ describe('runCli', () => {
     core.config.repositories = {};
     const source = path.join(core.config.configDir, 'prompts');
     fs.renameSync(legacyPromptSource(core), source);
-    const before = core.agents.listAgents();
+    const before = core.agents.list();
 
     const r = await cliWith(core, ['prompts', 'import-legacy', '--repo', 'inspire-mbdp-pages']);
 
@@ -115,7 +115,7 @@ describe('runCli', () => {
       'Import cancelled; no changes made.',
     ]);
     expect(r.confirmationPrompts).toEqual(['Import these legacy prompts?']);
-    expect(core.agents.listAgents()).toEqual(before);
+    expect(core.agents.list()).toEqual(before);
   });
 
   test('previews source and destination before asking for confirmation without exposing prompt text', async () => {
@@ -143,18 +143,18 @@ describe('runCli', () => {
     ]);
     expect(r.out.join('\n')).not.toContain('Private');
     expect(r.confirmationPrompts).toEqual(['Import these legacy prompts?']);
-    expect(core.agents.listAgents()).toHaveLength(5);
+    expect(core.agents.list()).toHaveLength(5);
   });
 
   test('declined import writes nothing', async () => {
     const core = setup({ legacyRepo: true });
     const source = legacyPromptSource(core);
-    const before = core.agents.listAgents();
+    const before = core.agents.list();
     const r = await cliWith(core, ['prompts', 'import-legacy', '--repo', 'inspire-mbdp-pages', '--source', source]);
 
     expect(r.code).toBe(0);
     expect(r.out.at(-1)).toBe('Import cancelled; no changes made.');
-    expect(core.agents.listAgents()).toEqual(before);
+    expect(core.agents.list()).toEqual(before);
     expect(core.agents.listAssignments()).toHaveLength(5);
   });
 
@@ -166,7 +166,7 @@ describe('runCli', () => {
     expect(r.code).toBe(1);
     expect(r.confirmationPrompts).toEqual([]);
     expect(r.err).toEqual(['Unknown Repository "inspire-mbdp-pages". Known: api, pages']);
-    expect(core.agents.listAgents()).toHaveLength(5);
+    expect(core.agents.list()).toHaveLength(5);
   });
 
   test('rejects every other Repository before reading source files or asking for confirmation', async () => {
@@ -177,7 +177,7 @@ describe('runCli', () => {
     expect(r.code).toBe(1);
     expect(r.confirmationPrompts).toEqual([]);
     expect(r.err).toEqual(['Legacy prompt import is only supported for Repository "inspire-mbdp-pages".']);
-    expect(core.agents.listAgents()).toHaveLength(5);
+    expect(core.agents.list()).toHaveLength(5);
   });
 
   test('rejects a missing source before confirmation', async () => {
@@ -189,14 +189,14 @@ describe('runCli', () => {
     expect(r.confirmationPrompts).toEqual([]);
     expect(r.err[0]).toContain(missing);
     expect(r.err.join('\n')).not.toContain('Private');
-    expect(core.agents.listAgents()).toHaveLength(5);
+    expect(core.agents.list()).toHaveLength(5);
   });
 
   test('does not partially import profiles or mark a conflicting Repository as imported', async () => {
     const core = setup({ legacyRepo: true });
     const source = legacyPromptSource(core);
-    const originalAgents = core.agents.listAgents();
-    core.agents.assign('inspire-mbdp-pages', 'jira-watch', originalAgents[0]!.id);
+    const originalAgents = core.agents.list();
+    core.agents.assign('inspire-mbdp-pages', 'jira-watch', originalAgents[0]!.name);
 
     const r = await cliWith(
       core,
@@ -207,10 +207,10 @@ describe('runCli', () => {
     expect(r.code).toBe(1);
     expect(r.err.join('\n')).toContain('jira-watch');
     expect(r.err.join('\n')).not.toContain('Private');
-    expect(core.agents.listAgents()).toEqual(originalAgents);
+    expect(core.agents.list()).toEqual(originalAgents);
     expect(
       core.agents.listAssignments().filter((assignment) => assignment.repository === 'inspire-mbdp-pages'),
-    ).toEqual([{ repository: 'inspire-mbdp-pages', workflowType: 'jira-watch', agentId: originalAgents[0]!.id }]);
+    ).toEqual([{ repository: 'inspire-mbdp-pages', workflowType: 'jira-watch', agent: originalAgents[0]!.name }]);
     expect(
       core.db.prepare("SELECT 1 FROM meta WHERE key = 'legacy_agent_prompts_imported:inspire-mbdp-pages'").get(),
     ).toBeUndefined();
@@ -221,7 +221,7 @@ describe('runCli', () => {
     const source = legacyPromptSource(core);
     const args = ['prompts', 'import-legacy', '--repo', 'inspire-mbdp-pages', '--source', source];
     const first = await cliWith(core, args, async () => true);
-    const agentsAfterFirstImport = core.agents.listAgents();
+    const agentsAfterFirstImport = core.agents.list();
     const second = await cliWith(core, args, async () => true);
 
     expect(first).toMatchObject({
@@ -232,21 +232,23 @@ describe('runCli', () => {
       code: 0,
       out: expect.arrayContaining(['Legacy prompts were already imported for Repository inspire-mbdp-pages.']),
     });
-    expect(core.agents.listAgents()).toHaveLength(8);
+    expect(core.agents.list()).toHaveLength(8);
     expect(
       core.agents
-        .listAgents()
+        .list()
         .slice(-3)
         .map((agent) => [agent.name, agent.instructions]),
     ).toEqual([
-      ['inspire-mbdp-pages / MR Watch', 'Private MR prompt sentinel.'],
-      ['inspire-mbdp-pages / Jira Watch', 'Private Jira prompt sentinel.'],
-      ['inspire-mbdp-pages / Ticket Ad-hoc', 'Private ad-hoc prompt sentinel.'],
+      ['inspire-mbdp-pages-mrWatch', 'Private MR prompt sentinel.'],
+      ['inspire-mbdp-pages-jiraWatch', 'Private Jira prompt sentinel.'],
+      ['inspire-mbdp-pages-ticketAd-hoc', 'Private ad-hoc prompt sentinel.'],
     ]);
-    expect(core.agents.resolve('inspire-mbdp-pages', 'mr-watch').agent?.name).toBe('inspire-mbdp-pages / MR Watch');
-    expect(core.agents.resolve('inspire-mbdp-pages', 'jira-watch').agent?.name).toBe('inspire-mbdp-pages / Jira Watch');
+    // The importer only writes valid Agent names (AC38).
+    expect(core.agents.list().every((agent) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(agent.name))).toBe(true);
+    expect(core.agents.resolve('inspire-mbdp-pages', 'mr-watch').agent?.name).toBe('inspire-mbdp-pages-mrWatch');
+    expect(core.agents.resolve('inspire-mbdp-pages', 'jira-watch').agent?.name).toBe('inspire-mbdp-pages-jiraWatch');
     expect(core.agents.resolve('inspire-mbdp-pages', 'ticket-adhoc').agent?.name).toBe(
-      'inspire-mbdp-pages / Ticket Ad-hoc',
+      'inspire-mbdp-pages-ticketAd-hoc',
     );
     expect(
       core.agents.listAssignments().filter((assignment) => assignment.repository === 'inspire-mbdp-pages'),
@@ -498,7 +500,7 @@ describe('runCli', () => {
     function chatSetup(core: Core) {
       const configFile = path.join(core.config.configDir, 'automator.config.json');
       fs.writeFileSync(configFile, JSON.stringify({ dataDir: core.config.dataDir, repositories: {}, gitlab: {} }));
-      const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agentId: null });
+      const session = core.chats.create({ repository: 'pages', provider: 'pi', model: 'm', agent: null });
       core.db.prepare('UPDATE chat_sessions SET mcp_nonce = ? WHERE id = ?').run('ab12', session.id);
       const runId = Number(
         core.db

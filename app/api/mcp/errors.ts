@@ -10,6 +10,8 @@ export type ErrorCode =
   | 'MISSING_INSTRUCTIONS'
   | 'DUPLICATE_WATCH'
   | 'INVALID_STATE'
+  | 'NAME_TAKEN'
+  | 'CONFLICT'
   | 'JIRA_DISABLED';
 
 // A failure whose message is safe to show the client.

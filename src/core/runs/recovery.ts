@@ -5,6 +5,7 @@ import { expireOrphanedQuestions } from '../chats/questions';
 import { providerOptions } from '../config/providers';
 import { toRun } from '../db/rows';
 import type { ProviderName } from '../domain/types';
+import { sweepSubAgentDirs } from './subagents/sweep';
 import { finalizeRun, gitCurrentBranch, type RunExecutorDeps } from './runExecutor';
 
 function killGroupIfAlive(pid: number): void {
@@ -85,6 +86,8 @@ export async function recoverInterruptedRuns(deps: RunExecutorDeps): Promise<num
       "UPDATE chat_sessions SET process_state = 'stopped', pid = NULL WHERE process_state <> 'stopped' OR pid IS NOT NULL",
     )
     .run();
+  // Sub-agent materializations belong to provider processes, none of which survives a restart (AC43).
+  sweepSubAgentDirs(deps.dataDir.root);
   // No Run is active during startup recovery, so every per-Run copy left behind is an orphan.
   deps.dataDir.clearWorkspaces();
   // Open Interactive Chats keep their copy; closed, close-requested and unknown ones do not.

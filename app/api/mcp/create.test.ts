@@ -51,7 +51,7 @@ describe('creating', () => {
   });
 
   test('stores name, interval, model, Agent and initial review', async () => {
-    const agentId = h.core.agents.createAgent({ name: 'Reviewer', instructions: 'x' }).id;
+    h.core.agents.create({ name: 'Reviewer', instructions: 'x' });
 
     const { body } = await create({
       target: mrUrl,
@@ -59,7 +59,7 @@ describe('creating', () => {
       name: 'Login MR',
       interval: '30m',
       model: 'claude-sonnet-4.5',
-      agentId,
+      agent: 'reviewer',
       initialReview: 'unresolved',
     });
 
@@ -70,7 +70,7 @@ describe('creating', () => {
       intervalIsDefault: false,
       model: 'claude-sonnet-4.5',
       modelIsDefault: false,
-      agentId,
+      agent: 'Reviewer',
       initialReview: 'unresolved',
       initialReviewIsDefault: false,
     });
@@ -92,7 +92,7 @@ describe('creating', () => {
     const inputs = Object.keys(tools.find((t) => t.name === 'create_automation')!.inputSchema.properties!);
 
     expect(inputs.sort()).toEqual(
-      ['agentId', 'initialReview', 'instructions', 'interval', 'model', 'name', 'repository', 'target'].sort(),
+      ['agent', 'initialReview', 'instructions', 'interval', 'model', 'name', 'repository', 'target'].sort(),
     );
   });
 });
@@ -102,11 +102,12 @@ describe('a refused create', () => {
     ['an invalid target', { target: 'nonsense', repository: 'pages' }, 'INVALID_TARGET'],
     ['free-form without instructions', { target: freeUrl, repository: 'pages' }, 'MISSING_INSTRUCTIONS'],
     ['an unknown model', { ...free, model: 'nope' }, 'INVALID_INPUT'],
-    ['an unknown Agent', { ...free, agentId: 999 }, 'INVALID_INPUT'],
+    ['an unknown Agent', { ...free, agent: 'ghost' }, 'INVALID_INPUT'],
     ['a bad interval', { ...free, interval: 'soon' }, 'INVALID_INPUT'],
     ['a name that is too long', { ...free, name: 'x'.repeat(121) }, 'INVALID_INPUT'],
     ['a missing field', { repository: 'pages' }, 'INVALID_INPUT'],
-    ['a wrong type', { ...free, agentId: 'one' }, 'INVALID_INPUT'],
+    ['a wrong type', { ...free, agent: 1 }, 'INVALID_INPUT'],
+    ['the removed agentId', { ...free, agentId: 1 }, 'INVALID_INPUT'],
     ['a pre-check script', { ...free, precheckScript: 'rm -rf /' }, 'INVALID_INPUT'],
     ['pre-check instructions', { ...free, precheckInstructions: 'check' }, 'INVALID_INPUT'],
     ['a hidden Repository', { ...free, repository: 'api' }, 'NOT_FOUND'],
@@ -118,6 +119,13 @@ describe('a refused create', () => {
     expect(body.error).toMatchObject({ code, message: expect.any(String), isRetryable: false });
     expect(JSON.stringify(body)).not.toContain('tools');
     expect(h.core.watches.list()).toEqual([]);
+  });
+
+  test('agentId is rejected with a message pointing at agent (AC15)', async () => {
+    const { body } = await create({ ...free, agentId: 1 });
+
+    expect(body.error).toMatchObject({ code: 'INVALID_INPUT', field: 'agentId' });
+    expect(body.error.message).toMatch(/agentId.*agent.*name/i);
   });
 
   test('a duplicate names the existing Automation', async () => {

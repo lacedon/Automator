@@ -1,3 +1,4 @@
+import { checkAgentRef } from '../agents/agentRef';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ConfigFor } from '../config/resolver';
@@ -7,7 +8,7 @@ import type { Config } from '../config/schema';
 import { providerOptions } from '../config/providers';
 import type { Database } from '../db/open';
 import { toRun } from '../db/rows';
-import { err, ok, type Result } from '../domain/result';
+import { err, ok, type AppError, type Result } from '../domain/result';
 import { parseTarget, tryParseUrl } from '../domain/targets';
 import type { ChatMode, Clock, ProviderName, Run, RunStatus, WatchState, WorkflowType } from '../domain/types';
 import { repositoryError } from '../files/attempts';
@@ -37,7 +38,7 @@ export interface EnqueueAdhocInput {
   sessionId?: string;
   ticketKey?: string;
   ticketTitle?: string | null;
-  agentId?: number | null;
+  agent?: string | null;
   chatSessionId?: number;
   // Unprompted-by-the-user turns of an Interactive Chat; default 'adhoc' keeps Follow-up callers unchanged.
   trigger?: 'adhoc' | 'answer' | 'timer';
@@ -45,7 +46,7 @@ export interface EnqueueAdhocInput {
 
 export interface AdhocRequest {
   repository: string;
-  agentId?: number;
+  agent?: string;
   prompt?: string;
   model?: string;
   ticket?: string;
@@ -56,6 +57,8 @@ export interface QueueDeps {
   configFor?: ConfigFor;
   interactiveSupport?: (provider: ProviderName) => { supported: boolean; reason: string | null };
   ticketTitle?: (connection: string, key: string) => Promise<string>;
+  // Validates an Agent chosen for a new Chat or Ad-hoc run against the configured sources (default: DB Agents only).
+  agentRef?: (name: string) => { name: string } | { error: AppError };
 }
 
 function paragraphs(text: string | null | undefined): string[] {
@@ -138,7 +141,7 @@ export class QueueService {
     const trigger = input.trigger ?? 'adhoc';
     const row = this.db
       .prepare(
-        `INSERT INTO runs (watch_id, repository, status, trigger, priority, reason, adhoc_prompt, ticket_key, ticket_title, provider, model, parent_run_id, session_id, queued_at, workflow_type, agent_id, branched_from_run_id, branch_context, chat_session_id)
+        `INSERT INTO runs (watch_id, repository, status, trigger, priority, reason, adhoc_prompt, ticket_key, ticket_title, provider, model, parent_run_id, session_id, queued_at, workflow_type, agent, branched_from_run_id, branch_context, chat_session_id)
            VALUES (NULL, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING *`,
       )
@@ -156,7 +159,7 @@ export class QueueService {
         input.sessionId ?? null,
         this.clock.now(),
         workflowType,
-        input.agentId ?? null,
+        input.agent ?? null,
         input.branchedFromRunId ?? null,
         input.branchContext ?? null,
         input.chatSessionId ?? null,
@@ -169,7 +172,7 @@ export class QueueService {
       .transaction((): Result<{ run: Run }> => {
         const parent = this.db
           .prepare(
-            'SELECT watch_id, status, repository, provider, model, session_id, agent_id, chat_session_id FROM runs WHERE id = ?',
+            'SELECT watch_id, status, repository, provider, model, session_id, agent, chat_session_id FROM runs WHERE id = ?',
           )
           .get(runId) as
           | {
@@ -179,7 +182,7 @@ export class QueueService {
               provider: ProviderName;
               model: string;
               session_id: string | null;
-              agent_id: number | null;
+              agent: string | null;
               chat_session_id: number | null;
             }
           | undefined;
@@ -223,7 +226,7 @@ export class QueueService {
               provider: parent.provider,
               model: parent.model,
               parentRunId: runId,
-              agentId: parent.agent_id,
+              agent: parent.agent,
               chatSessionId: parent.chat_session_id,
             }),
           });
@@ -244,7 +247,7 @@ export class QueueService {
             model: parent.model,
             parentRunId: runId,
             sessionId: parent.session_id,
-            agentId: parent.agent_id,
+            agent: parent.agent,
           }),
         });
       })
@@ -301,7 +304,7 @@ export class QueueService {
                 repository: run.repository,
                 provider: run.provider,
                 model: run.model,
-                agentId: run.agentId,
+                agent: run.agent,
               });
         return ok({
           run: this.enqueueAdhoc({
@@ -309,7 +312,7 @@ export class QueueService {
             prompt,
             provider: run.provider,
             model: run.model,
-            agentId: run.agentId,
+            agent: run.agent,
             branchedFromRunId: run.id,
             branchContext: context,
             ...(session === null ? {} : { chatSessionId: session.id }),
@@ -341,8 +344,11 @@ export class QueueService {
         message: `Model "${model}" is not configured for ${config.provider}`,
       });
     }
-    if (input.agentId !== undefined && !this.db.prepare('SELECT 1 FROM agents WHERE id = ?').get(input.agentId)) {
-      return err({ code: 'INVALID_INPUT', field: 'agentId', message: `Agent #${input.agentId} does not exist` });
+    let agent: string | undefined;
+    if (input.agent !== undefined) {
+      const checked = (this.deps.agentRef ?? ((name) => checkAgentRef(this.db, name)))(input.agent);
+      if ('error' in checked) return err(checked.error);
+      agent = checked.name;
     }
     let ticket: { key: string; title: string | null } | undefined;
     let warning: string | undefined;
@@ -386,7 +392,7 @@ export class QueueService {
                 repository: repository.name,
                 provider: config.provider,
                 model,
-                agentId: input.agentId ?? null,
+                agent: agent ?? null,
               })
             : null;
         return ok(
@@ -395,7 +401,7 @@ export class QueueService {
             prompt,
             provider: config.provider,
             model,
-            agentId: input.agentId,
+            agent,
             ticketKey: ticket?.key,
             ticketTitle: ticket?.title,
             ...(session === null ? {} : { chatSessionId: session.id }),

@@ -65,6 +65,10 @@ export function describeError(error: AppError): string {
       return `Unknown Repository "${error.name}".`;
     case 'INVALID_TARGET':
       return error.message;
+    case 'CONFLICT':
+      return error.message;
+    case 'NAME_TAKEN':
+      return `An Agent named "${error.name}" already exists.`;
     default:
       return `Request failed (${error.code}).`;
   }
@@ -504,21 +508,23 @@ export class TelegramBot {
     ]);
   }
 
-  private async askOptions(chatId: number, wizard: Extract<Wizard, { step: 'options' }>): Promise<void> {
-    this.store.saveChatState(chatId, { wizard });
+  private async askOptions(chatId: number, shown: Extract<Wizard, { step: 'options' }>): Promise<void> {
     const options = this.s.read.formOptions(null);
+    const wizard = { ...shown, agentChoices: options.agents.map((a) => a.name) };
+    this.store.saveChatState(chatId, { wizard });
     const settings = options.byRepository[wizard.repository] ?? options;
-    const agent = options.agents.find((a) => a.id === wizard.agentId);
+    const agent = wizard.agent === null ? undefined : options.agents.find((a) => a.name === wizard.agent);
     const keyboard: InlineKeyboard = [
       [{ text: '➡️ Continue', data: 'wz:go' }],
       ...settings.models.map((m, i) => [
         { text: `${m === (wizard.model ?? settings.defaultModel) ? '✅ ' : ''}${m}`, data: `wz:model:${i}` },
       ]),
-      ...options.agents.map((a) => [
-        { text: `${a.id === wizard.agentId ? '✅ ' : ''}Agent: ${a.name}`, data: `wz:agent:${a.id}` },
+      // Callback data is limited to 64 bytes, so an Agent is addressed by its position, never by its name.
+      ...options.agents.map((a, i) => [
+        { text: `${a.name === wizard.agent ? '✅ ' : ''}Agent: ${a.name}`, data: `wz:agent:${i}` },
       ]),
     ];
-    if (wizard.agentId !== null) keyboard.push([{ text: 'Default agent', data: 'wz:agent:none' }]);
+    if (wizard.agent !== null) keyboard.push([{ text: 'Default agent', data: 'wz:agent:none' }]);
     keyboard.push([{ text: 'Cancel', data: 'wz:cancel' }]);
     await this.say(
       chatId,
@@ -558,7 +564,7 @@ export class TelegramBot {
         repository: wizard.repository,
         ticket: null,
         model: null,
-        agentId: null,
+        agent: null,
       });
     if (wizard.step === 'options') {
       if (kind === 'model') {
@@ -566,8 +572,14 @@ export class TelegramBot {
         if (model === undefined) return this.say(chatId, 'That model is not available.');
         return this.askOptions(chatId, { ...wizard, model });
       }
-      if (kind === 'agent')
-        return this.askOptions(chatId, { ...wizard, agentId: value === 'none' ? null : Number(value) });
+      if (kind === 'agent') {
+        if (value === 'none') return this.askOptions(chatId, { ...wizard, agent: null });
+        // Resolved against the list the buttons were rendered from, then checked against the live one.
+        const name = wizard.agentChoices?.[Number(value)];
+        const agent = this.s.read.formOptions(null).agents.find((a) => a.name === name);
+        if (agent === undefined) return this.say(chatId, 'That Agent is not available.');
+        return this.askOptions(chatId, { ...wizard, agent: agent.name });
+      }
       if (kind === 'go') return this.askPrompt(chatId, wizard);
     }
     if (wizard.step === 'prompt' && kind === 'start') return this.submitChat(chatId, userId, wizard, null);
@@ -589,7 +601,7 @@ export class TelegramBot {
         repository: wizard.repository,
         ticket: text.trim(),
         model: null,
-        agentId: null,
+        agent: null,
       });
     if (wizard.step === 'options') return this.say(chatId, 'Choose with the buttons and press Continue, or /cancel.');
     return this.submitChat(chatId, userId, wizard, text);
@@ -609,7 +621,7 @@ export class TelegramBot {
       ...(prompt === null ? {} : { prompt }),
       ...(wizard.ticket === null ? {} : { ticket: wizard.ticket }),
       ...(wizard.model === null ? {} : { model: wizard.model }),
-      ...(wizard.agentId === null ? {} : { agentId: wizard.agentId }),
+      ...(wizard.agent === null ? {} : { agent: wizard.agent }),
     });
     if (!result.ok) {
       // Keep the wizard open on the prompt step so the user can fix the input (for example a wrong ticket key).
